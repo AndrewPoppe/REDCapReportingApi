@@ -24,6 +24,9 @@
  * Progress messages go to standard error.
  */
 
+// A namespace keeps this script's helper functions from clashing with REDCap's global functions
+namespace YaleREDCap\REDCapReportingAPI\Tests\Seed;
+
 const SEED_MARKER = 'reporting_api_test_seed';
 
 // ---------------------------------------------------------------------------------------------
@@ -59,7 +62,7 @@ if ( empty($dataTables) || empty($legacyDataTables) || empty($logEventTables) ) 
 }
 mysqli_report(MYSQLI_REPORT_ERROR | MYSQLI_REPORT_STRICT);
 [ $host, $port ] = array_pad(explode(':', $hostname, 2), 2, null);
-$mysqli = new mysqli($host, $username, $password, $db, $port ? (int) $port : 3306);
+$mysqli = new \mysqli($host, $username, $password, $db, $port ? (int) $port : 3306);
 $mysqli->set_charset('utf8mb4');
 
 $existing = scalar("SELECT value FROM redcap_config WHERE field_name = '" . SEED_MARKER . "'");
@@ -170,7 +173,7 @@ class BulkInserter
     private array $rows = [];
     public int $total = 0;
 
-    public function __construct(private mysqli $mysqli, private string $table, private array $columns, private int $batch = 1000)
+    public function __construct(private \mysqli $mysqli, private string $table, private array $columns, private int $batch = 1000)
     {
     }
 
