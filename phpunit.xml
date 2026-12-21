@@ -1,0 +1,27 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!--
+    PHPUnit configuration for the REDCap Reporting API module's unit tests.
+    Run from inside a REDCap installation, with this module in <webroot>/modules/redcap_reporting_api_vX.Y.Z:
+        php <webroot>/redcap_vA.B.C/UnitTests/vendor/bin/phpunit -c <webroot>/modules/redcap_reporting_api_vX.Y.Z/phpunit.xml
+    HousekeepingReportTest expects a database filled by tests/seed/seed-mature-server.php (see tests/README.md).
+-->
+<phpunit
+    colors="true"
+    cacheResult="false"
+    failOnWarning="true"
+    failOnRisky="true"
+    beStrictAboutOutputDuringTests="true"
+    convertNoticesToExceptions="true"
+    convertWarningsToExceptions="true"
+    convertDeprecationsToExceptions="false"
+>
+    <testsuites>
+        <testsuite name="REDCap Reporting API unit tests">
+            <!-- The EM framework's ModuleBaseTest finds the module from the test file's location,
+                 so test classes have to sit directly in tests/ (not in a subdirectory). -->
+            <directory suffix="Test.php">tests</directory>
+            <exclude>tests/playwright</exclude>
+            <exclude>tests/seed</exclude>
+        </testsuite>
+    </testsuites>
+</phpunit>
