@@ -125,12 +125,8 @@ test('the report and query documentation appear together with the new token', as
     token = (await adminPage.locator('#api-token').textContent() || '').trim();
 
     const reportDocs = adminPage.locator('#apiReportDocumentation');
-    test.fixme(
-        !(await reportDocs.isVisible()),
-        'Module bug: api-config.php:460-470 shows only #api-documentation after a token is generated; the built-in report '
-        + 'documentation (#apiReportDocumentation) and the custom query list stay hidden until the page is reloaded.'
-    );
     await expect(reportDocs).toBeVisible();
+    await expect(adminPage.locator('#apiQueryDocumentation')).toBeVisible();
 });
 
 test('after a reload only the first four characters of the token are shown', async ({ adminPage, snap }) => {
@@ -185,11 +181,6 @@ test('query titles are shown as they were written', async ({ adminPage }) => {
         has: adminPage.locator('td:nth-child(3)', { hasText: new RegExp(`^${id}$`) }),
     });
     const title = (await row.locator('td:nth-child(2)').textContent() || '').trim();
-    test.fixme(
-        title.includes('&amp;'),
-        'Module bug: api-config.php:440 escapes query titles that getAllCustomQueries() (REDCapReportingAPI.php:104) has '
-        + `already escaped, so "Charges & credits <FY24>" is shown as "${title}".`
-    );
     expect(title).toBe('Charges & credits <FY24>');
 });
 

@@ -403,16 +403,31 @@ namespace YaleREDCap\REDCapReportingAPI;
                 LEFT JOIN redcap_record_counts rcs
                 ON p.project_id = rcs.project_id
                 GROUP BY p.project_id";
+        $groupConcatMaxLen = null;
         try {
+            // GROUP_CONCAT output is cut off at group_concat_max_len (1024 bytes by default), which would
+            // silently truncate the user lists of large projects
+            $groupConcatMaxLen = $this->framework->query('SELECT @@SESSION.group_concat_max_len', [])->fetch_row()[0];
+            $this->framework->query('SET SESSION group_concat_max_len = 4294967295', []);
+
             $result = $this->framework->query($sql, []);
             $projects = [];
             while ($row = $result->fetch_assoc()) {
+                // REDCap's cron regularly purges cached record counts, so count the records when the cache is empty
+                if ($row['records'] === null) {
+                    $recordCount = \Records::getRecordCount($row['project_id']);
+                    $row['records'] = $recordCount === false ? null : (string) $recordCount;
+                }
                 $row['enabled_external_modules'] = $this->getEnabledExternalModules($row['project_id']);
                 $projects[] = $row;
             }
             return $projects;
         } catch (\Throwable $e) {
             return ['error' => $e->getMessage(), 'errorCode' => 500];
+        } finally {
+            if ($groupConcatMaxLen !== null) {
+                $this->framework->query('SET SESSION group_concat_max_len = ?', [(int) $groupConcatMaxLen]);
+            }
         }
     }
 
@@ -518,7 +533,6 @@ namespace YaleREDCap\REDCapReportingAPI;
                 $headers = trim($requestHeaders['Authorization']);
             }
         }
-        $this->log("getAuthorizationHeader", ['headers' => $headers]);
         return $headers;
     }
 
@@ -528,7 +542,7 @@ namespace YaleREDCap\REDCapReportingAPI;
     public function getBearerToken() {
         $headers = $this->getAuthorizationHeader();
         if (!empty($headers)) {
-            if (preg_match('/Bearer\s+(\S+)/', $headers, $matches)) {
+            if (preg_match('/Bearer\s+(\S+)/i', $headers, $matches)) {
                 return $matches[1];
             }
         }

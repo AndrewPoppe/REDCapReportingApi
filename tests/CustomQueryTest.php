@@ -100,7 +100,7 @@ class CustomQueryTest extends ReportingApiTestCase
     {
         $this->assertRunsDespiteKnownBug(
             "-- Count something\nSELECT 1 AS one",
-            'Module bug: REDCapReportingAPI.php:593 (cleanQuery) removes comment lines but leaves their line '
+            'Module bug: REDCapReportingAPI.php:482 (cleanQuery) removes comment lines but leaves their line '
             . 'breaks, so the "starts with SELECT" check on line 600 fails for a query whose first line is a '
             . 'comment. Expected the query to run; it is refused with "Invalid query".'
         );
@@ -110,7 +110,7 @@ class CustomQueryTest extends ReportingApiTestCase
     {
         $this->assertRunsDespiteKnownBug(
             "/* Report for the dean's office */\nSELECT 1 AS one",
-            'Module bug: REDCapReportingAPI.php:597 (cleanQuery) removes a leading /* ... */ comment but not the '
+            'Module bug: REDCapReportingAPI.php:486 (cleanQuery) removes a leading /* ... */ comment but not the '
             . 'line break after it, so the check on line 600 refuses the query with "Invalid query".'
         );
     }
@@ -119,7 +119,7 @@ class CustomQueryTest extends ReportingApiTestCase
     {
         $this->assertRunsDespiteKnownBug(
             "SELECT\n    1 AS one",
-            'Module bug: REDCapReportingAPI.php:600 (cleanQuery) requires "SELECT" to be followed by a space, so '
+            'Module bug: REDCapReportingAPI.php:489 (cleanQuery) requires "SELECT" to be followed by a space, so '
             . 'the common layout with SELECT on a line of its own ("SELECT\\n    project_id, ...") is refused with '
             . '"Invalid query".'
         );

@@ -66,11 +66,6 @@ test('the token is only accepted in the Authorization header', async ({ request 
 
 test('the scheme name "Bearer" is not case-sensitive', async ({ request }) => {
     const response = await callApi(request, { headers: { Authorization: `bearer ${token}` }, params: { query: allowedQuery } });
-    test.fixme(
-        response.status === 403,
-        'Module bug: REDCapReportingAPI.php:657 (getBearerToken) only accepts "Bearer" with a capital B, although HTTP '
-        + 'authentication scheme names are case-insensitive (RFC 9110, section 11.1); clients that send "bearer" are refused.'
-    );
     expect(response.status).toBe(200);
 });
 

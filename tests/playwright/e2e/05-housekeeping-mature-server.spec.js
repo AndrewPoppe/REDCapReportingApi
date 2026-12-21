@@ -101,13 +101,6 @@ test('long user lists are complete', async () => {
         joinedLength(row.project_users) > 1024 || joinedLength(row.project_design) > 1024 || joinedLength(row.project_userrights) > 1024;
     const { compared, mismatches } = compareColumns(rows, expected(), ['project_users', 'project_design', 'project_userrights'], long);
     expect(compared).toBeGreaterThan(10);
-    const truncated = mismatches.every((m) => String(rows.get(m.pid)?.[m.column] ?? '').length <= 1024);
-    test.fixme(
-        mismatches.length > 0 && truncated,
-        'Module bug: REDCapReportingAPI.php:292-294 builds the user lists with GROUP_CONCAT, which MySQL cuts off at '
-        + 'group_concat_max_len (1024 bytes by default; REDCap does not raise it), so the lists of large projects are '
-        + `silently truncated: ${describeMismatches(mismatches, 3)}`
-    );
     expect(mismatches, describeMismatches(mismatches)).toEqual([]);
 });
 
@@ -144,7 +137,7 @@ test('em agrees with enabled_external_modules', async () => {
     const defaultsOnly = new Set(manifest().edgeCases.defaultModulesOnly.map(String));
     test.fixme(
         mismatches.length > 0 && mismatches.every((m) => defaultsOnly.has(m.pid)),
-        'Module bug: REDCapReportingAPI.php:411-423 sets em only for modules switched on in the project itself, while '
+        'Module bug: REDCapReportingAPI.php:389-402 (getProjectsReport) sets em only for modules switched on in the project itself, while '
         + 'enabled_external_modules (and the README: "Whether the project has any External Modules enabled") also counts '
         + `modules enabled on all projects by default. ${mismatches.length} projects have em = 0 and modules in enabled_external_modules.`
     );
@@ -160,11 +153,6 @@ test('record counts', async () => {
 test('record counts of projects whose cached count was purged', async () => {
     const { compared, mismatches } = compareColumns(rows, expected(), ['records'], (_pid, row) => !row.records_cached);
     expect(compared).toBeGreaterThan(100);
-    test.fixme(
-        mismatches.length > 0 && mismatches.every((m) => m.actual === null),
-        'Module bug: REDCapReportingAPI.php:306 reads record counts only from redcap_record_counts, a cache that REDCap\'s '
-        + `cron empties for recently active projects, so ${mismatches.length} projects get records = null.`
-    );
     expect(mismatches, describeMismatches(mismatches)).toEqual([]);
 });
 
@@ -172,7 +160,7 @@ test('the report is fast enough for a server this size', async () => {
     const budget = config.reportBudgetSeconds;
     test.fixme(
         response.seconds > budget,
-        `Module bug: the report took ${response.seconds.toFixed(0)} s (budget ${budget} s). REDCapReportingAPI.php:325-350 `
+        `Module bug: the report took ${response.seconds.toFixed(0)} s (budget ${budget} s). REDCapReportingAPI.php:325-350 (getProjectsReport) `
         + 'joins redcap_user_rights three times per project (all users x User Rights holders x Design holders) before '
         + `grouping; on the seeded server that is about ${Math.round(manifest().tableCounts.redcap_user_rights / 1000)} thousand `
         + 'user rights rows multiplied into millions of rows, most of them from the few projects with hundreds of users.'
@@ -186,11 +174,5 @@ test('the Control Center page documents the fields the report returns', async ({
     const returned = Object.keys(response.json[0]).sort();
     const onlyDocumented = documented.filter((f) => !returned.includes(f));
     const onlyReturned = returned.filter((f) => !documented.includes(f));
-    test.fixme(
-        JSON.stringify(onlyDocumented) === JSON.stringify(['online_offline', 'status'])
-            && JSON.stringify(onlyReturned) === JSON.stringify(['project_online', 'project_status']),
-        'Module bug: the Control Center page (api-config.php) and the README document the fields "status" and '
-        + '"online_offline", but the report returns them as "project_status" and "project_online".'
-    );
     expect({ onlyDocumented, onlyReturned }).toEqual({ onlyDocumented: [], onlyReturned: [] });
 });
