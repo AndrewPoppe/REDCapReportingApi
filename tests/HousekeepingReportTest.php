@@ -228,12 +228,141 @@ class HousekeepingReportTest extends ReportingApiTestCase
             $this->query("INSERT INTO redcap_data (project_id, event_id, record, field_name, value) VALUES (?, ?, ?, 'record_id', ?)", [ $pid, $eventId, $record, $record ]);
         }
 
+        // ---- Size and complexity (the chargeback columns) ----
+        $this->createComplexProject();
+        // Longitudinal mode switched on, but with a single event REDCap treats the project as classic
+        $pid = $this->ownedProject('longitudinalOneEvent', [ 'repeatforms' => 1 ]);
+        $this->events($pid, [ 1 ]);
+        // Several events left over after longitudinal mode was switched off
+        $pid = $this->ownedProject('eventsNotLongitudinal', [ 'repeatforms' => 0 ]);
+        $this->events($pid, [ 1, 1 ]);
+        // Randomization on in production, but only the development allocation table was uploaded
+        $pid = $this->ownedProject('randomizationDevTableOnly', [ 'status' => 1, 'randomization' => 1 ]);
+        $this->randomization($pid, [ 0, 0 ]);
+        // In development, the development allocation table is the one that counts
+        $pid = $this->ownedProject('randomizationInDevelopment', [ 'status' => 0, 'randomization' => 1 ]);
+        $this->randomization($pid, [ 0 ]);
+        // Randomization on, but no model set up
+        $this->ownedProject('randomizationNoModel', [ 'status' => 1, 'randomization' => 1 ]);
+        // A model with both allocation tables, but randomization switched off
+        $pid = $this->ownedProject('randomizationOff', [ 'status' => 1, 'randomization' => 0 ]);
+        $this->randomization($pid, [ 0, 1 ]);
+        // The Field Comment Log is not the Data Resolution Workflow
+        $this->ownedProject('fieldCommentLog', [ 'data_resolution_enabled' => 1 ]);
+        // The requester's account was deleted since (REDCap then sets request_from to NULL)
+        $pid = $this->ownedProject('requesterDeleted');
+        $this->query("INSERT INTO redcap_todo_list (request_from, todo_type, project_id, request_time, status) VALUES (NULL, 'new project', ?, NOW(), 'completed')", [ $pid ]);
+        // Only other kinds of To-Do List requests
+        $pid = $this->ownedProject('otherTodoRequestsOnly');
+        $ownerUiId = (int) $this->scalar('SELECT ui_id FROM redcap_user_information WHERE username = ?', [ self::$users['owner'] ]);
+        $this->query(
+            "INSERT INTO redcap_todo_list (request_from, todo_type, project_id, request_time, status) VALUES
+             (?, 'move to prod', ?, NOW(), 'completed'), (?, 'draft changes', ?, NOW(), 'pending')",
+            [ $ownerUiId, $pid, $ownerUiId, $pid ]
+        );
+
         // ---- A project with more users than fit in MySQL's default GROUP_CONCAT limit (1024 bytes) ----
         $pid = $this->ownedProject('manyUsers');
         for ( $i = 1; $i <= 160; $i++ ) {
             $username = sprintf('%s_member_%03d', $t, $i);
             self::$users["member{$i}"] = $username;
             $this->query('INSERT INTO redcap_user_rights (project_id, username, design, user_rights) VALUES (?, ?, 0, 1)', [ $pid, $username ]);
+        }
+    }
+
+    /**
+     * A production project that uses everything the size and complexity columns count, together
+     * with things they must not count
+     */
+    private function createComplexProject() : void
+    {
+        $pid = $this->ownedProject('complex', [
+            'status' => 1, 'repeatforms' => 1, 'randomization' => 1, 'data_resolution_enabled' => 2,
+            'double_data_entry' => 1, 'datamart_enabled' => 1, 'count_project' => 0,
+            'production_time' => '2024-02-03 04:05:06', 'last_logged_event_exclude_exports' => '2026-11-30 12:34:56',
+        ]);
+        $designerUiId = (int) $this->scalar('SELECT ui_id FROM redcap_user_information WHERE username = ?', [ self::$users['designer'] ]);
+        $ownerUiId = (int) $this->scalar('SELECT ui_id FROM redcap_user_information WHERE username = ?', [ self::$users['owner'] ]);
+
+        // Two arms with three events between them
+        [ $event1, $event2, $event3 ] = $this->events($pid, [ 1, 1, 2 ]);
+
+        // Two instruments with four countable fields: the descriptive field and the status fields don't count
+        $fields = [
+            [ 'record_id', 'form_a', 'text' ], [ 'age', 'form_a', 'text' ], [ 'intro', 'form_a', 'descriptive' ],
+            [ 'form_a_complete', 'form_a', 'select' ], [ 'score', 'form_b', 'text' ],
+            // Only "<instrument>_complete" is a status field: this one is a real field
+            [ 'visit_complete', 'form_b', 'yesno' ], [ 'form_b_complete', 'form_b', 'select' ],
+        ];
+        foreach ( $fields as $order => [ $field, $form, $type ] ) {
+            $this->query(
+                'INSERT INTO redcap_metadata (project_id, field_name, form_name, field_order, element_type, element_label) VALUES (?, ?, ?, ?, ?, ?)',
+                [ $pid, $field, $form, $order + 1, $type, $field ]
+            );
+        }
+
+        // Repeating instruments: form_b on event 1, form_a and form_b on event 2. Event 3 repeats as a whole.
+        foreach ( [ [ $event1, 'form_b' ], [ $event2, 'form_a' ], [ $event2, 'form_b' ], [ $event3, null ] ] as [ $eventId, $form ] ) {
+            $this->query('INSERT INTO redcap_events_repeat (event_id, form_name) VALUES (?, ?)', [ $eventId, $form ]);
+        }
+
+        $this->query("INSERT INTO redcap_data_access_groups (project_id, group_name) VALUES (?, 'Site A'), (?, 'Site B')", [ $pid, $pid ]);
+
+        // Two active alerts and one deactivated
+        foreach ( [ 0, 0, 1 ] as $deleted ) {
+            $this->query('INSERT INTO redcap_alerts (project_id, alert_title, email_deleted) VALUES (?, ?, ?)', [ $pid, 'Fixture alert', $deleted ]);
+        }
+
+        // Two files still on the server, one deleted by a user but not yet removed, one already removed
+        $files = [ [ 1000, null, null ], [ 2500, null, null ], [ 400, '2026-12-01 00:00:00', null ], [ 9999, '2026-10-01 00:00:00', '2026-11-01 00:00:00' ] ];
+        foreach ( $files as [ $size, $deleted, $removed ] ) {
+            $this->query(
+                'INSERT INTO redcap_edocs_metadata (stored_name, doc_name, doc_size, project_id, stored_date, delete_date, date_deleted_server)
+                 VALUES (?, ?, ?, ?, NOW(), ?, ?)',
+                [ bin2hex(random_bytes(8)) . '.pdf', 'fixture.pdf', $size, $pid, $deleted, $removed ]
+            );
+        }
+
+        // Allocation tables for both development (0) and production (1)
+        $this->randomization($pid, [ 0, 1, 1 ]);
+
+        // Module A enabled on the project; module D is enabled on all projects by default and is not counted
+        $this->moduleSetting('A', $pid, 'enabled', 'true');
+
+        // Requested by the designer, later copied at the owner's request: the first request counts
+        $this->query(
+            "INSERT INTO redcap_todo_list (request_from, todo_type, project_id, request_time, status) VALUES
+             (?, 'new project', ?, '2023-01-01 09:00:00', 'completed'), (?, 'copy project', ?, '2023-06-01 09:00:00', 'completed')",
+            [ $designerUiId, $pid, $ownerUiId, $pid ]
+        );
+    }
+
+    /**
+     * Arms and events: one event per entry, in the arm with that number
+     * @return int[] the event IDs
+     */
+    private function events(int $pid, array $armNumbers) : array
+    {
+        $arms = [];
+        $events = [];
+        foreach ( $armNumbers as $armNum ) {
+            if ( !isset($arms[$armNum]) ) {
+                $this->query('INSERT INTO redcap_events_arms (project_id, arm_num, arm_name) VALUES (?, ?, ?)', [ $pid, $armNum, "Arm {$armNum}" ]);
+                $arms[$armNum] = (int) db_insert_id();
+            }
+            $this->query('INSERT INTO redcap_events_metadata (arm_id, descrip) VALUES (?, ?)', [ $arms[$armNum], 'Event ' . (count($events) + 1) ]);
+            $events[] = (int) db_insert_id();
+        }
+        return $events;
+    }
+
+    /** A randomization model with one allocation row per entry (0 = development table, 1 = production table) */
+    private function randomization(int $pid, array $allocationStatuses) : void
+    {
+        $this->query("INSERT INTO redcap_randomization (project_id, target_field) VALUES (?, 'arm')", [ $pid ]);
+        $rid = (int) db_insert_id();
+        foreach ( $allocationStatuses as $status ) {
+            $this->query("INSERT INTO redcap_randomization_allocation (rid, project_status, target_field) VALUES (?, ?, '1')", [ $rid, $status ]);
         }
     }
 
@@ -501,7 +630,7 @@ class HousekeepingReportTest extends ReportingApiTestCase
         $row = $this->row('defaultModulesOnly');
         if ( $row['em'] !== '1' ) {
             $this->markTestIncomplete(
-                'Module bug: REDCapReportingAPI.php:384-397 (getProjectsReport) sets em only for modules switched on in the project itself, '
+                'Module bug: REDCapReportingAPI.php:406-419 (getProjectsReport) sets em only for modules switched on in the project itself, '
                 . 'while enabled_external_modules (and the README: "Whether the project has any External Modules enabled") '
                 . 'also counts modules enabled on all projects by default. A project with only such modules gets em = 0 '
                 . 'and a non-empty enabled_external_modules ("' . $row['enabled_external_modules'] . '").'
@@ -546,6 +675,94 @@ class HousekeepingReportTest extends ReportingApiTestCase
     {
         $row = $this->row('recordCountPurged');
         $this->assertSame('3', $row['records']);
+    }
+
+    public function testSizeAndComplexityAreCounted()
+    {
+        $row = $this->row('complex');
+        $this->assertSame('4', $row['field_count'], 'descriptive fields and the instruments\' status fields do not count');
+        $this->assertSame('2', $row['instrument_count']);
+        $this->assertSame('2', $row['arm_count']);
+        $this->assertSame('3', $row['event_count']);
+        $this->assertSame('1', $row['longitudinal']);
+        $this->assertSame('3', $row['repeating_instruments'], 'each instrument counts once per event it repeats on');
+        $this->assertSame('1', $row['repeating_events']);
+        $this->assertSame('2', $row['dags']);
+        $this->assertSame('2', $row['alerts'], 'deactivated alerts do not count');
+        $this->assertSame('3', $row['file_count'], 'files removed from the server do not count');
+        $this->assertSame('3900', $row['file_bytes']);
+        $this->assertSame('1', $row['external_module_count'], 'modules enabled on all projects do not count');
+    }
+
+    public function testFeaturesAndDatesOfAComplexProject()
+    {
+        $row = $this->row('complex');
+        $this->assertSame('1', $row['randomization']);
+        $this->assertSame('1', $row['data_resolution_workflow']);
+        $this->assertSame('1', $row['double_data_entry']);
+        $this->assertSame('1', $row['datamart']);
+        $this->assertSame(self::$users['designer'], $row['project_requested_by'], 'the first request counts');
+        $this->assertSame('2026-11-30 12:34:56', $row['last_activity']);
+        $this->assertSame('2024-02-03 04:05:06', $row['production_time']);
+        $this->assertNull($row['completed_time']);
+        $this->assertNull($row['date_deleted']);
+        $this->assertSame('0', $row['count_project']);
+        $this->assertSame('2023-05-05 10:00:00', $this->row('completed')['completed_time']);
+        $this->assertSame('2024-01-01 00:00:00', $this->row('deletedAfterCompletion')['date_deleted']);
+    }
+
+    public function testAnEmptyProjectCountsZero()
+    {
+        $row = $this->row('development');
+        foreach ( [ 'field_count', 'instrument_count', 'arm_count', 'event_count', 'longitudinal', 'repeating_instruments',
+                    'repeating_events', 'dags', 'alerts', 'file_count', 'file_bytes', 'randomization', 'data_resolution_workflow',
+                    'double_data_entry', 'datamart', 'external_module_count' ] as $column ) {
+            $this->assertSame('0', $row[$column], $column);
+        }
+        $this->assertNull($row['project_requested_by']);
+        $this->assertNull($row['last_activity']);
+        $this->assertSame('1', $row['count_project']);
+    }
+
+    public function testLongitudinalNeedsMoreThanOneEvent()
+    {
+        $row = $this->row('longitudinalOneEvent');
+        $this->assertSame('1', $row['event_count']);
+        $this->assertSame('0', $row['longitudinal']);
+    }
+
+    public function testEventsWithoutLongitudinalModeAreNotLongitudinal()
+    {
+        $row = $this->row('eventsNotLongitudinal');
+        $this->assertSame('2', $row['event_count']);
+        $this->assertSame('0', $row['longitudinal']);
+    }
+
+    public function testRandomizationNeedsAnAllocationTableForTheCurrentStatus()
+    {
+        $this->assertSame('0', $this->row('randomizationDevTableOnly')['randomization'], 'production project with only the development table');
+        $this->assertSame('1', $this->row('randomizationInDevelopment')['randomization'], 'development project with the development table');
+        $this->assertSame('0', $this->row('randomizationNoModel')['randomization'], 'switched on without a model');
+        $this->assertSame('0', $this->row('randomizationOff')['randomization'], 'a model, but switched off');
+    }
+
+    public function testOnlyTheDataResolutionWorkflowCounts()
+    {
+        $this->assertSame('0', $this->row('fieldCommentLog')['data_resolution_workflow']);
+        $this->assertSame('1', $this->row('complex')['data_resolution_workflow']);
+    }
+
+    public function testExternalModuleCountIgnoresModulesNotEnabledOnTheProjectItself()
+    {
+        $this->assertSame('0', $this->row('defaultModulesOnly')['external_module_count'], 'only modules enabled on all projects');
+        $this->assertSame('0', $this->row('moduleDisabledSystemWide')['external_module_count'], 'a module disabled system-wide');
+        $this->assertSame('1', $this->row('moduleOverriddenOff')['external_module_count'], 'one module on, a default module switched off');
+    }
+
+    public function testRequesterIsOnlyKnownFromNewOrCopyProjectRequests()
+    {
+        $this->assertNull($this->row('requesterDeleted')['project_requested_by'], 'the requester\'s account was deleted');
+        $this->assertNull($this->row('otherTodoRequestsOnly')['project_requested_by'], 'only other kinds of requests');
     }
 
     public function testHostIdIsTheServersBaseUrl()

@@ -32,15 +32,21 @@ projects at all. The seed script creates:
 - **Record counts** for most projects. About 12% have no cached count, as after REDCap's cron has purged it; those projects have real records in `redcap_data` (or `redcap_data2` to `redcap_data6`).
 - **Titles and notes** in many scripts (accented Latin, CJK, Arabic, Hebrew, Cyrillic, Devanagari) and with quotes, markup, tabs, newlines and emoji.
 - **17 Database Query Tool queries** in folders, including one with a comment line at the top, one written in lowercase, one that fails, and one with `&` and `<` in its title.
-- Every project also gets an arm, an event and a record ID field, as real projects have.
+- **Instruments and fields**: 1 to 30 instruments per project (about 540,000 `redcap_metadata` rows), with descriptive fields, each instrument's status field, and now and then a real field whose name also ends in `_complete`.
+- **Arms and events**: every project has at least one of each. Longitudinal projects have several events and sometimes several arms. Some have longitudinal mode switched on with a single event, or several events left over after it was switched off.
+- **Repeating instruments and events**, **Alerts & Notifications** (some deactivated), and **files** (about 60,000), including files a user deleted that are still on the server, files REDCap has already removed, and files that belong to no project.
+- **Randomization**: in use, switched on without an allocation table for the project's current status, switched on without a model, and a model with randomization switched off.
+- **To-Do List requests**: the "new project" or "copy project" request behind about a third of the projects, sometimes followed by later requests, sometimes from an account deleted since. Other kinds of requests, and pending requests for projects that don't exist yet.
+- **Project settings**: the Data Resolution Workflow or Field Comment Log, double data entry, Clinical Data Mart, projects excluded from REDCap's statistics, and last activity (sometimes never).
 
 The data is random but repeatable: the same `--seed` gives the same data. The script writes a
 JSON **manifest** to standard output. For each project it holds the report row the project should
 get, worked out from the generated data (not by querying the database), plus lists of edge-case
 projects (`edgeCases`), the query IDs and the administrators. The end-to-end tests compare the
-report with it.
+report with it. They also check that the manifest has an expected value for every column the
+report returns, so a new column must be added to the seed script too.
 
-Seeding takes about 20 seconds. Run it once per database: it refuses to run on a database that
+Seeding takes about 50 seconds. Run it once per database: it refuses to run on a database that
 has been seeded already, or that has more than 500 projects, unless you pass `--force`.
 
 ```bash

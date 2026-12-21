@@ -393,6 +393,138 @@ $module->framework->initializeJavascriptModuleObject();
                                             <td>1</td>
                                         </tr>
                                         <tr>
+                                            <th scope="row">field_count</th>
+                                            <td>The number of fields in the project, excluding descriptive fields and the automatic <code>[instrument]_complete</code> status fields</td>
+                                            <td>N/A</td>
+                                            <td>150</td>
+                                        </tr>
+                                        <tr>
+                                            <th scope="row">instrument_count</th>
+                                            <td>The number of instruments in the project</td>
+                                            <td>N/A</td>
+                                            <td>12</td>
+                                        </tr>
+                                        <tr>
+                                            <th scope="row">arm_count</th>
+                                            <td>The number of arms in the project</td>
+                                            <td>N/A</td>
+                                            <td>2</td>
+                                        </tr>
+                                        <tr>
+                                            <th scope="row">event_count</th>
+                                            <td>The number of events in the project, across all arms</td>
+                                            <td>N/A</td>
+                                            <td>8</td>
+                                        </tr>
+                                        <tr>
+                                            <th scope="row">longitudinal</th>
+                                            <td>Whether the project is longitudinal, determined the same way REDCap does it: longitudinal mode is enabled and the project has more than one event</td>
+                                            <td><code>0</code> = No, <code>1</code> = Yes</td>
+                                            <td>1</td>
+                                        </tr>
+                                        <tr>
+                                            <th scope="row">repeating_instruments</th>
+                                            <td>The number of repeating instruments configured, counting each instrument once per event it repeats on</td>
+                                            <td>N/A</td>
+                                            <td>3</td>
+                                        </tr>
+                                        <tr>
+                                            <th scope="row">repeating_events</th>
+                                            <td>The number of events configured to repeat as a whole</td>
+                                            <td>N/A</td>
+                                            <td>1</td>
+                                        </tr>
+                                        <tr>
+                                            <th scope="row">dags</th>
+                                            <td>The number of Data Access Groups in the project</td>
+                                            <td>N/A</td>
+                                            <td>4</td>
+                                        </tr>
+                                        <tr>
+                                            <th scope="row">alerts</th>
+                                            <td>The number of active (not deactivated) Alerts &amp; Notifications in the project</td>
+                                            <td>N/A</td>
+                                            <td>5</td>
+                                        </tr>
+                                        <tr>
+                                            <th scope="row">file_count</th>
+                                            <td>The number of files stored for the project that are still on the server (any file type: file upload fields, File Repository, PDF archives, etc.)</td>
+                                            <td>N/A</td>
+                                            <td>42</td>
+                                        </tr>
+                                        <tr>
+                                            <th scope="row">file_bytes</th>
+                                            <td>The total size in bytes of the files counted in <code>file_count</code>. Files deleted by users are included until REDCap permanently removes them (normally 30 days after deletion)</td>
+                                            <td>N/A</td>
+                                            <td>10485760</td>
+                                        </tr>
+                                        <tr>
+                                            <th scope="row">last_activity</th>
+                                            <td>Timestamp of the project's most recent logged event, not counting data exports and file downloads. Activity logged by REDCap itself (e.g., alerts and automated survey invitations) counts. <code>null</code> if nothing has been logged</td>
+                                            <td>N/A</td>
+                                            <td>2026-12-01 14:03:22</td>
+                                        </tr>
+                                        <tr>
+                                            <th scope="row">randomization</th>
+                                            <td>Whether randomization is in use: the randomization module is enabled and a randomization model has an allocation table for the project's current status (development or production)</td>
+                                            <td><code>0</code> = No, <code>1</code> = Yes</td>
+                                            <td>0</td>
+                                        </tr>
+                                        <tr>
+                                            <th scope="row">data_resolution_workflow</th>
+                                            <td>Whether the Data Resolution Workflow is enabled (as opposed to the Field Comment Log or neither)</td>
+                                            <td><code>0</code> = No, <code>1</code> = Yes</td>
+                                            <td>0</td>
+                                        </tr>
+                                        <tr>
+                                            <th scope="row">double_data_entry</th>
+                                            <td>Whether Double Data Entry is enabled</td>
+                                            <td><code>0</code> = No, <code>1</code> = Yes</td>
+                                            <td>0</td>
+                                        </tr>
+                                        <tr>
+                                            <th scope="row">datamart</th>
+                                            <td>Whether the project is a Clinical Data Mart project (see <code>cdis</code> for Clinical Data Pull)</td>
+                                            <td><code>0</code> = No, <code>1</code> = Yes</td>
+                                            <td>0</td>
+                                        </tr>
+                                        <tr>
+                                            <th scope="row">external_module_count</th>
+                                            <td>The number of external modules enabled on the project itself. Modules an administrator enabled for all projects are not counted (they are listed in <code>enabled_external_modules</code>)</td>
+                                            <td>N/A</td>
+                                            <td>2</td>
+                                        </tr>
+                                        <tr>
+                                            <th scope="row">project_requested_by</th>
+                                            <td>Username of the user who submitted the "new project" or "copy project" request that created the project, if it was created through an administrator request</td>
+                                            <td>N/A</td>
+                                            <td>jdoe</td>
+                                        </tr>
+                                        <tr>
+                                            <th scope="row">production_time</th>
+                                            <td>Timestamp the project was moved to production. <code>null</code> if it never was, or if it was later moved back to development</td>
+                                            <td>N/A</td>
+                                            <td>2025-03-14 09:30:00</td>
+                                        </tr>
+                                        <tr>
+                                            <th scope="row">completed_time</th>
+                                            <td>Timestamp the project was marked as Completed. <code>null</code> if it is not completed</td>
+                                            <td>N/A</td>
+                                            <td>2026-06-30 16:45:10</td>
+                                        </tr>
+                                        <tr>
+                                            <th scope="row">date_deleted</th>
+                                            <td>Timestamp the project was flagged for deletion. REDCap permanently deletes it about 30 days later. <code>null</code> if not deleted</td>
+                                            <td>N/A</td>
+                                            <td>2026-11-02 11:20:05</td>
+                                        </tr>
+                                        <tr>
+                                            <th scope="row">count_project</th>
+                                            <td>Whether REDCap includes the project in its own statistics. REDCap's built-in example projects are <code>0</code></td>
+                                            <td><code>0</code> = Excluded, <code>1</code> = Included</td>
+                                            <td>1</td>
+                                        </tr>
+                                        <tr>
                                             <th scope="row">enabled_external_modules</th>
                                             <td>The external modules enabled for the project, formatted as a semicolon-delimited string. The value is the directory prefix of the module, as listed in the <code>redcap_external_modules</code> table.</td>
                                             <td>N/A</td>
