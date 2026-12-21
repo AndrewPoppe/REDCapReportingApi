@@ -144,11 +144,14 @@ with a message that starts with `Module bug:`, names the source file and line, a
 should happen instead. Once the bug is fixed, the same test runs its assertions, so it checks
 the fix with nothing to edit. `grep -rn 'Module bug:' tests` lists them.
 
+When you fix one of these bugs, also delete its `markTestIncomplete` or `test.fixme` guard and its
+row in the table below. Otherwise the guard would skip the test again if the bug came back, and
+the run would still pass.
+
 The bugs found so far:
 
 | Bug | Where | Tests |
 | --- | --- | --- |
-| The housekeeping report leaves out every project in which nobody holds User Rights or Project Design, and projects without users (23% of the seeded projects) | `REDCapReportingAPI.php` `getProjectsReport()`, `WHERE r2.user_rights = 1 AND r3.design = 1` | `HousekeepingReportTest`, `05-housekeeping` |
 | `project_users`, `project_design` and `project_userrights` are cut off at 1024 bytes for large projects (MySQL's default `group_concat_max_len`) | `getProjectsReport()`, `GROUP_CONCAT` | `HousekeepingReportTest`, `05-housekeeping` |
 | The report takes about two minutes on the seeded server: three joins on `redcap_user_rights` multiply about 75,000 rows into about 10 million before grouping | `getProjectsReport()` | `05-housekeeping` |
 | `records` is null for projects whose cached record count REDCap's cron has purged | `getProjectsReport()`, `redcap_record_counts` only | `HousekeepingReportTest`, `05-housekeeping` |

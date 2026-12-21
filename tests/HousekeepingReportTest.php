@@ -374,26 +374,12 @@ class HousekeepingReportTest extends ReportingApiTestCase
                 $missing[] = (int) $row[0];
             }
         }
-        if ( !empty($missing) ) {
-            $this->markTestIncomplete(sprintf(
-                'Module bug: REDCapReportingAPI.php:403-404 (getProjectsReport) keeps only projects where someone holds '
-                . 'the User Rights privilege and someone holds Project Design ("WHERE r2.user_rights = 1 AND r3.design = 1"), '
-                . 'although the README says the report lists all projects. %d of %d projects are missing.',
-                count($missing), self::$projectCount
-            ));
-        }
+        $this->assertSame([], $missing, count($missing) . ' of ' . self::$projectCount . ' projects are missing from the report');
         $this->assertSame(self::$projectCount, self::$reportRowCount);
     }
 
     public function testProjectsWithoutUserRightsOrDesignHoldersAreIncluded()
     {
-        $missing = array_filter([ 'noUserRightsHolder', 'noDesignHolder', 'orphaned' ], fn ($f) => !isset(self::$rows[self::$pids[$f]]));
-        if ( !empty($missing) ) {
-            $this->markTestIncomplete(
-                'Module bug: REDCapReportingAPI.php:403-404 leaves out projects in which nobody holds User Rights or '
-                . 'Project Design, and projects without any users. Missing: ' . implode(', ', $missing) . '.'
-            );
-        }
         $this->assertSame([], self::names($this->row('noUserRightsHolder')['project_userrights']));
         $this->assertSame([], self::names($this->row('noDesignHolder')['project_design']));
         $this->assertSame([], self::names($this->row('orphaned')['project_users']));

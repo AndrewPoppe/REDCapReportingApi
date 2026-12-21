@@ -65,17 +65,6 @@ test('the report is a JSON list with one row per project', async () => {
 test('every project on the server is in the report', async () => {
     const seeded = manifest();
     const missing = Object.keys(seeded.projects).filter((pid) => !rows.has(pid));
-    // The known bug leaves out projects in which nobody holds User Rights or Design (or that have no users)
-    const explained = new Set([...seeded.edgeCases.orphaned, ...seeded.edgeCases.noUserRightsHolder, ...seeded.edgeCases.noDesignHolder].map(String));
-    const unexplained = missing.filter((pid) => !explained.has(pid));
-    test.fixme(
-        missing.length > 0 && unexplained.length === 0,
-        `Module bug: REDCapReportingAPI.php:403-404 (getProjectsReport) keeps only projects where someone holds User Rights `
-        + `and someone holds Project Design, although the README says the report lists all projects. ${missing.length} of `
-        + `${Object.keys(seeded.projects).length} seeded projects are missing (${seeded.edgeCases.orphaned.length} without users, `
-        + `${seeded.edgeCases.noUserRightsHolder.length} without a User Rights holder, ${seeded.edgeCases.noDesignHolder.length} `
-        + 'without a Design holder).'
-    );
     expect(missing, `${missing.length} seeded projects are missing from the report`).toEqual([]);
 });
 
@@ -183,7 +172,7 @@ test('the report is fast enough for a server this size', async () => {
     const budget = config.reportBudgetSeconds;
     test.fixme(
         response.seconds > budget,
-        `Module bug: the report took ${response.seconds.toFixed(0)} s (budget ${budget} s). REDCapReportingAPI.php:347-372 `
+        `Module bug: the report took ${response.seconds.toFixed(0)} s (budget ${budget} s). REDCapReportingAPI.php:325-350 `
         + 'joins redcap_user_rights three times per project (all users x User Rights holders x Design holders) before '
         + `grouping; on the seeded server that is about ${Math.round(manifest().tableCounts.redcap_user_rights / 1000)} thousand `
         + 'user rights rows multiplied into millions of rows, most of them from the few projects with hundreds of users.'
