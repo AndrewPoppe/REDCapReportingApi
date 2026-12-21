@@ -47,6 +47,16 @@ if ( !is_file($databasePhp) ) {
 }
 $hostname = $db = $username = $password = null;
 require $databasePhp;
+
+// REDCap's own classes say which data and log tables this server has (the list grows with new
+// REDCap versions), so that the seeded projects are spread over them the way REDCap does it
+require dirname(__DIR__, 4) . '/redcap_connect.php';
+$dataTables = \Records::getDataTables();
+$legacyDataTables = array_values(array_diff($dataTables, \Records::getDataTables(true)));
+$logEventTables = \Logging::getLogEventTables();
+if ( empty($dataTables) || empty($legacyDataTables) || empty($logEventTables) ) {
+    fail('REDCap did not report its data and log tables');
+}
 mysqli_report(MYSQLI_REPORT_ERROR | MYSQLI_REPORT_STRICT);
 [ $host, $port ] = array_pad(explode(':', $hostname, 2), 2, null);
 $mysqli = new mysqli($host, $username, $password, $db, $port ? (int) $port : 3306);
@@ -458,7 +468,6 @@ $edgeCases = [
     'neverLogged'           => [], // no last activity
 ];
 $apiTokensUsed = [];
-$dataTables = [ 'redcap_data', 'redcap_data2', 'redcap_data3', 'redcap_data4', 'redcap_data5', 'redcap_data6' ];
 $totalRightsRows = 0;
 
 for ( $p = 0; $p < $numProjects; $p++ ) {
@@ -786,7 +795,8 @@ for ( $p = 0; $p < $numProjects; $p++ ) {
         $status == 0   => (int) (rnd() ** 2 * 60),
         default        => (int) min(250000, exp(log(120) + 1.6 * gaussian())),
     };
-    $dataTable = $created > $now - 3 * 365 * 86400 ? pick($dataTables) : 'redcap_data';
+    // Projects from before REDCap had several data tables are all in the legacy one
+    $dataTable = $created > $now - 3 * 365 * 86400 ? pick($dataTables) : $legacyDataTables[0];
     $hasCount = !chance(0.12);
     if ( $hasCount ) {
         $countIns->add([ 'project_id' => $pid, 'record_count' => $records, 'time_of_count' => datetime($now - between(0, 6 * 86400)), 'record_list_status' => 'NOT_STARTED' ]);
@@ -1006,7 +1016,7 @@ for ( $p = 0; $p < $numProjects; $p++ ) {
         'last_logged_event' => datetime($lastEvent),
         'last_logged_event_exclude_exports' => $lastActivity === null ? null : datetime($lastActivity),
         'count_project' => $countProject, 'data_table' => $dataTable,
-        'log_event_table' => 'redcap_log_event' . pick([ '', '2', '3', '4', '5', '6', '7', '8', '9' ]),
+        'log_event_table' => pick($logEventTables),
         'auto_inc_set' => 1, 'project_language' => 'English', 'data_resolution_enabled' => $dataResolution,
         'double_data_entry' => $doubleDataEntry, 'randomization' => $randomizationFlag, 'datamart_enabled' => $datamart,
     ]);

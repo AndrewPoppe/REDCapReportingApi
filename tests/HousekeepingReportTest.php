@@ -224,8 +224,9 @@ class HousekeepingReportTest extends ReportingApiTestCase
              VALUES (?, 'record_id', 'form_1', 1, 'text', 'Record ID'), (?, 'form_1_complete', 'form_1', 2, 'select', 'Complete?')",
             [ $pid, $pid ]
         );
+        $dataTable = $this->module->getDataTable($pid);
         foreach ( [ '1', '2', '3' ] as $record ) {
-            $this->query("INSERT INTO redcap_data (project_id, event_id, record, field_name, value) VALUES (?, ?, ?, 'record_id', ?)", [ $pid, $eventId, $record, $record ]);
+            $this->query("INSERT INTO `{$dataTable}` (project_id, event_id, record, field_name, value) VALUES (?, ?, ?, 'record_id', ?)", [ $pid, $eventId, $record, $record ]);
         }
 
         // ---- Size and complexity (the chargeback columns) ----

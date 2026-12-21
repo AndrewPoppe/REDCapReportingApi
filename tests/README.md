@@ -8,6 +8,10 @@ There are three parts:
 | Unit tests (PHPUnit) | The module class: settings, tokens, request handling, Database Query Tool queries, hooks, and the housekeeping report column by column | `tests/*Test.php`, `phpunit.xml` |
 | End-to-end tests (Playwright) | The Control Center page, the Configure dialog, the API over HTTP, and the housekeeping report on the seeded server | `tests/playwright` |
 
+The tests, `phpunit.xml` and the CI configuration are marked `export-ignore` in `.gitattributes`, so
+they are not part of release archives: they are not installed with the module and not included
+in the External Module security scan.
+
 GitHub Actions runs all three against three REDCap versions. `test-dev.yml`, `test-standard.yml` and
 `test-lts.yml` in `.github/workflows` each call `redcap-tests.yml`, which starts the
 [redcap-docker testing container](https://github.com/AndrewPoppe/redcap-docker/tree/main/testing_container),
@@ -29,7 +33,7 @@ projects at all. The seed script creates:
 - **Roles** in about a fifth of the multi-user projects. The users' own rights columns keep stale values that differ from their role's rights, as they do on real servers.
 - **DAGs, API tokens** (and API rights without tokens), **eConsent** (active, inactive, and on projects without surveys), **mobile app devices** (some revoked), **Multi-Language Management** (one or several languages, sometimes switched off), **Twilio/Mosio** (including credentials left behind after switching it off), **CDIS** (FHIR, custom DDP, switched off) and **MyCap**.
 - **30 external modules**. Two are enabled on all projects by default, five were disabled system-wide but still have project-level settings, and some projects switch a default module off.
-- **Record counts** for most projects. About 12% have no cached count, as after REDCap's cron has purged it; those projects have real records in `redcap_data` (or `redcap_data2` to `redcap_data6`).
+- **Record counts** for most projects. About 12% have no cached count, as after REDCap's cron has purged it; those projects have real records in their data table. The seed asks REDCap which `redcap_data*` and `redcap_log_event*` tables the server has and spreads the projects over them, older projects in the legacy table.
 - **Titles and notes** in many scripts (accented Latin, CJK, Arabic, Hebrew, Cyrillic, Devanagari) and with quotes, markup, tabs, newlines and emoji.
 - **17 Database Query Tool queries** in folders, including one with a comment line at the top, one written in lowercase, one that fails, and one with `&` and `<` in its title.
 - **Instruments and fields**: 1 to 30 instruments per project (about 540,000 `redcap_metadata` rows), with descriptive fields, each instrument's status field, and now and then a real field whose name also ends in `_complete`.
