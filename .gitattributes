@@ -1,0 +1,6 @@
+# Keep the tests and CI configuration out of release archives (GitHub's zip/tarball and git archive),
+# so that they are not installed with the module or included in its security scan
+/tests export-ignore
+/phpunit.xml export-ignore
+/.github export-ignore
+/.gitattributes export-ignore
