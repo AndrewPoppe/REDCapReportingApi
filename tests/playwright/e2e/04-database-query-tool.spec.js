@@ -66,7 +66,7 @@ test('a query with a comment on its first line runs', async ({ request }) => {
     const response = await callApi(request, { token, params: { query: qid('Query with a header comment') } });
     test.fixme(
         response.status === 400 && response.json?.error === 'Invalid query',
-        'Module bug: REDCapReportingAPI.php:593 (cleanQuery) leaves the line break of a removed comment line, so the '
+        'Module bug: REDCapReportingAPI.php:482 (cleanQuery) leaves the line break of a removed comment line, so the '
         + '"starts with SELECT" check refuses a query whose first line is a comment.'
     );
     expect(response.status).toBe(200);

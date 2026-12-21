@@ -432,14 +432,6 @@ class HousekeepingReportTest extends ReportingApiTestCase
         $row = $this->row('manyUsers');
         $expected = $this->users('owner', ...array_map(fn ($i) => "member{$i}", range(1, 160)));
         $users = self::names($row['project_users']);
-        if ( count($users) !== count($expected) ) {
-            $this->markTestIncomplete(sprintf(
-                'Module bug: REDCapReportingAPI.php:292-294 builds the user lists with GROUP_CONCAT, which MySQL cuts off '
-                . 'at group_concat_max_len (1024 bytes by default; REDCap does not raise it), so long lists are silently '
-                . 'truncated. Expected %d users in project_users, got %d (%d characters).',
-                count($expected), count($users), strlen($row['project_users'])
-            ));
-        }
         $this->assertSame($expected, $users);
         $this->assertSame($expected, self::names($row['project_userrights']));
     }
@@ -509,7 +501,7 @@ class HousekeepingReportTest extends ReportingApiTestCase
         $row = $this->row('defaultModulesOnly');
         if ( $row['em'] !== '1' ) {
             $this->markTestIncomplete(
-                'Module bug: REDCapReportingAPI.php:411-423 sets em only for modules switched on in the project itself, '
+                'Module bug: REDCapReportingAPI.php:389-402 (getProjectsReport) sets em only for modules switched on in the project itself, '
                 . 'while enabled_external_modules (and the README: "Whether the project has any External Modules enabled") '
                 . 'also counts modules enabled on all projects by default. A project with only such modules gets em = 0 '
                 . 'and a non-empty enabled_external_modules ("' . $row['enabled_external_modules'] . '").'
@@ -553,12 +545,6 @@ class HousekeepingReportTest extends ReportingApiTestCase
     public function testRecordCountsAreCountedWhenTheCacheIsEmpty()
     {
         $row = $this->row('recordCountPurged');
-        if ( $row['records'] === null ) {
-            $this->markTestIncomplete(
-                'Module bug: REDCapReportingAPI.php:306 reads the record count only from redcap_record_counts, a cache that '
-                . 'REDCap\'s cron empties for recently active projects, so those projects get records = null. Expected 3.'
-            );
-        }
         $this->assertSame('3', $row['records']);
     }
 
@@ -576,13 +562,6 @@ class HousekeepingReportTest extends ReportingApiTestCase
         $returned = array_keys($this->row('complete'));
         sort($documented);
         sort($returned);
-        if ( $documented !== $returned ) {
-            $this->markTestIncomplete(
-                'Module bug: the README (and the Control Center page) document the report fields as '
-                . json_encode(array_values(array_diff($documented, $returned)))
-                . ', but the report returns ' . json_encode(array_values(array_diff($returned, $documented))) . ' instead.'
-            );
-        }
         $this->assertSame($documented, $returned);
     }
 }

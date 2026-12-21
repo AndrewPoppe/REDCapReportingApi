@@ -148,17 +148,10 @@ When you fix one of these bugs, also delete its `markTestIncomplete` or `test.fi
 row in the table below. Otherwise the guard would skip the test again if the bug came back, and
 the run would still pass.
 
-The bugs found so far:
+The bugs still open:
 
 | Bug | Where | Tests |
 | --- | --- | --- |
-| `project_users`, `project_design` and `project_userrights` are cut off at 1024 bytes for large projects (MySQL's default `group_concat_max_len`) | `getProjectsReport()`, `GROUP_CONCAT` | `HousekeepingReportTest`, `05-housekeeping` |
-| The report takes about two minutes on the seeded server: three joins on `redcap_user_rights` multiply about 75,000 rows into about 10 million before grouping | `getProjectsReport()` | `05-housekeeping` |
-| `records` is null for projects whose cached record count REDCap's cron has purged | `getProjectsReport()`, `redcap_record_counts` only | `HousekeepingReportTest`, `05-housekeeping` |
+| The report takes about three minutes on the seeded server: three joins on `redcap_user_rights` multiply about 75,000 rows into about 10 million before grouping | `getProjectsReport()` | `05-housekeeping` |
 | `em` ignores modules enabled on all projects by default, so it disagrees with `enabled_external_modules` and the README | `getProjectsReport()`, the `em` subquery | `HousekeepingReportTest`, `05-housekeeping` |
-| The README and the Control Center page call two fields `status` and `online_offline`; the report returns `project_status` and `project_online` | `README.md`, `api-config.php` | `HousekeepingReportTest`, `05-housekeeping` |
-| Every API request writes the caller's API token in plain text to the module log | `getAuthorizationHeader()` logs the `Authorization` header | `BearerTokenTest` |
 | A Database Query Tool query whose first line is a comment, or that has `SELECT` on a line of its own, is refused as "Invalid query" | `cleanQuery()` | `CustomQueryTest`, `04-database-query-tool` |
-| Query titles containing `&`, `<` or `"` are escaped twice on the Control Center page | `api-config.php` (titles from `getAllCustomQueries()` are already escaped) | `01-control-center-page` |
-| After a token is generated, the report and query documentation stay hidden until the page is reloaded | `api-config.php` script | `01-control-center-page` |
-| `bearer` (lowercase) is refused, although HTTP authentication schemes are case-insensitive | `getBearerToken()` | `03-api-requests` |

@@ -177,13 +177,13 @@ $module->framework->initializeJavascriptModuleObject();
                                             <td>1</td>
                                         </tr>
                                         <tr>
-                                            <th scope="row">status</th>
+                                            <th scope="row">project_status</th>
                                             <td>The status of the project</td>
                                             <td><ul><li>0 = Development</li><li>1 = Production</li><li>2 = Analysis/Cleanup</li><li>3 = Completed</li><li>4 = Deleted</li></ul></td>
                                             <td>1</td>
                                         </tr>
                                         <tr>
-                                            <th scope="row">online_offline</th>
+                                            <th scope="row">project_online</th>
                                             <td>The online/offline status of the project</td>
                                             <td>0 = Offline, 1 = Online</td>
                                             <td>1</td>
@@ -194,6 +194,7 @@ $module->framework->initializeJavascriptModuleObject();
                                             <td>N/A</td>
                                             <td>My Project</td>
                                         </tr>
+                                        <tr>
                                             <th scope="row">project_created_on</th>
                                             <td>The date the project was created</td>
                                             <td>N/A</td>
@@ -405,7 +406,7 @@ $module->framework->initializeJavascriptModuleObject();
                 </div>
             </div>
         </div>
-        <div class="card mt-3 bg-light" style="<?= ($hasToken && $customQueriesActive) ? '' : 'display: none;' ?>">
+        <div class="card mt-3 bg-light" id="apiQueryDocumentation" style="<?= ($hasToken && $customQueriesActive) ? '' : 'display: none;' ?>">
             <div class="card-body">
                 <h5 class="card-title">API Custom Query Documentation</h5>
                 <p>
@@ -434,11 +435,12 @@ $module->framework->initializeJavascriptModuleObject();
                                 <td colspan="3" class="text-center">No custom queries available</td>
                             </tr>
                         <?php } else {
-                        foreach ($module->getAllowedQueries() as $query) { ?>
+                        // getAllCustomQueries() has already escaped these values for HTML; escaping them again would show "&amp;" etc.
+                        foreach ($allowedQueries as $query) { ?>
                             <tr>
-                                <td><?= $module->framework->escape($query['folder']) ?></td>
-                                <td><?= $module->framework->escape($query['title']) ?></td>
-                                <td><?= $module->framework->escape($query['value']) ?></td>
+                                <td><?= $query['folder'] ?></td>
+                                <td><?= $query['title'] ?></td>
+                                <td><?= $query['value'] ?></td>
                             </tr>
                         <?php }} ?>
                     </tbody>
@@ -456,6 +458,7 @@ $module->framework->initializeJavascriptModuleObject();
 <script>
     $(function() {
         const module = <?=$module->getJavascriptModuleObjectName()?>;
+        const customQueriesActive = <?= json_encode((bool) $customQueriesActive) ?>;
 
         $('#generate-token').on('click', function() {
             module.ajax('generate-token').then(function(response) {
@@ -464,6 +467,10 @@ $module->framework->initializeJavascriptModuleObject();
                 $('#api-token-container').show();
                 $('.button-row').hide();
                 $('#api-documentation').show();
+                $('#apiReportDocumentation').show();
+                if (customQueriesActive) {
+                    $('#apiQueryDocumentation').show();
+                }
                 $('.api-url-token').text(response.token);
                 $('#no-token-card').toggleClass('bg-danger-subtle bg-success-subtle');
                 $('#no-token-title').text('API Token Generated');
