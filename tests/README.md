@@ -73,9 +73,9 @@ npx playwright test e2e/05-*.spec.js   # one file
 npx playwright show-report             # screenshots, steps and traces of the last run
 ```
 
-On the seeded server, one Project Housekeeping report takes about two minutes with the current
-code (see "Known module bugs"). `HousekeepingReportTest` and `05-housekeeping-mature-server.spec.js`
-each fetch it once, so the unit tests take about 3.5 minutes and the end-to-end tests about 5.
+On the seeded server, one Project Housekeeping report takes about a second (about 3.5 seconds
+when REDCap has no cached record counts). The unit tests take about 30 seconds and the
+end-to-end tests about 2 minutes.
 
 End-to-end settings come from environment variables (defaults in `playwright/fixtures/config.js`):
 
@@ -152,6 +152,5 @@ The bugs still open:
 
 | Bug | Where | Tests |
 | --- | --- | --- |
-| The report takes about three minutes on the seeded server: three joins on `redcap_user_rights` multiply about 75,000 rows into about 10 million before grouping | `getProjectsReport()` | `05-housekeeping` |
 | `em` ignores modules enabled on all projects by default, so it disagrees with `enabled_external_modules` and the README | `getProjectsReport()`, the `em` subquery | `HousekeepingReportTest`, `05-housekeeping` |
 | A Database Query Tool query whose first line is a comment, or that has `SELECT` on a line of its own, is refused as "Invalid query" | `cleanQuery()` | `CustomQueryTest`, `04-database-query-tool` |

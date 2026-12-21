@@ -11,7 +11,7 @@ require_once __DIR__ . '/ReportingApiTestCase.php';
  * projects below are hand-made edge cases hidden among ten thousand ordinary ones, which also
  * shows that one project's users, roles or settings never leak into another project's row.
  *
- * Running the report on such a database takes a while, so it runs once for the whole class:
+ * The report covers every project on such a database, so it runs once for the whole class:
  * the fixture projects are created inside one transaction that spans the class (instead of
  * one per test) and is rolled back at the end.
  */
@@ -501,7 +501,7 @@ class HousekeepingReportTest extends ReportingApiTestCase
         $row = $this->row('defaultModulesOnly');
         if ( $row['em'] !== '1' ) {
             $this->markTestIncomplete(
-                'Module bug: REDCapReportingAPI.php:389-402 (getProjectsReport) sets em only for modules switched on in the project itself, '
+                'Module bug: REDCapReportingAPI.php:384-397 (getProjectsReport) sets em only for modules switched on in the project itself, '
                 . 'while enabled_external_modules (and the README: "Whether the project has any External Modules enabled") '
                 . 'also counts modules enabled on all projects by default. A project with only such modules gets em = 0 '
                 . 'and a non-empty enabled_external_modules ("' . $row['enabled_external_modules'] . '").'
