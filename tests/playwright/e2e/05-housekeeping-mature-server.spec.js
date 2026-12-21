@@ -21,7 +21,7 @@ let response;
 let rows = new Map();
 
 test.beforeAll(async ({ browser, playwright }) => {
-    // On a server this size the report takes a while (see the budget test below)
+    // Generous timeouts, so that a slow report fails the budget test below instead of this whole file
     test.setTimeout(20 * 60 * 1000);
     const token = await asAdmin(browser, async (page) => {
         await configureModule(page, { enabled: true, users: ['admin'] });
@@ -137,7 +137,7 @@ test('em agrees with enabled_external_modules', async () => {
     const defaultsOnly = new Set(manifest().edgeCases.defaultModulesOnly.map(String));
     test.fixme(
         mismatches.length > 0 && mismatches.every((m) => defaultsOnly.has(m.pid)),
-        'Module bug: REDCapReportingAPI.php:389-402 (getProjectsReport) sets em only for modules switched on in the project itself, while '
+        'Module bug: REDCapReportingAPI.php:384-397 (getProjectsReport) sets em only for modules switched on in the project itself, while '
         + 'enabled_external_modules (and the README: "Whether the project has any External Modules enabled") also counts '
         + `modules enabled on all projects by default. ${mismatches.length} projects have em = 0 and modules in enabled_external_modules.`
     );
@@ -158,13 +158,6 @@ test('record counts of projects whose cached count was purged', async () => {
 
 test('the report is fast enough for a server this size', async () => {
     const budget = config.reportBudgetSeconds;
-    test.fixme(
-        response.seconds > budget,
-        `Module bug: the report took ${response.seconds.toFixed(0)} s (budget ${budget} s). REDCapReportingAPI.php:325-350 (getProjectsReport) `
-        + 'joins redcap_user_rights three times per project (all users x User Rights holders x Design holders) before '
-        + `grouping; on the seeded server that is about ${Math.round(manifest().tableCounts.redcap_user_rights / 1000)} thousand `
-        + 'user rights rows multiplied into millions of rows, most of them from the few projects with hundreds of users.'
-    );
     expect(response.seconds).toBeLessThan(budget);
 });
 

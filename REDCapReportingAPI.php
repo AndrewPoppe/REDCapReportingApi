@@ -289,9 +289,9 @@ namespace YaleREDCap\REDCapReportingAPI;
                     p.project_irb_number,
                     p.surveys_enabled 'surveys',
                     COALESCE(e.active, 0) * p.surveys_enabled 'econsent',
-                    GROUP_CONCAT(DISTINCT(r.username) SEPARATOR ';') 'project_users',
-                    GROUP_CONCAT(DISTINCT(r3.username) SEPARATOR ';') 'project_design',
-                    GROUP_CONCAT(DISTINCT(r2.username) SEPARATOR ';') 'project_userrights',
+                    ur.users 'project_users',
+                    ur.design 'project_design',
+                    ur.userrights 'project_userrights',
                     (
                         SELECT `value` FROM redcap_config WHERE field_name = 'redcap_base_url'
                     ) 'project_phostid',
@@ -322,32 +322,27 @@ namespace YaleREDCap\REDCapReportingAPI;
                 FROM redcap_projects p
                 LEFT JOIN redcap_user_information u
                 ON p.created_by = u.ui_id
-                LEFT JOIN redcap_user_rights r
-                ON p.project_id = r.project_id
                 LEFT JOIN (
-                    SELECT projects.project_id,
-                        rights.username,
-                        COALESCE(roles.user_rights, rights.user_rights) user_rights
-                    FROM redcap_projects projects
-                    LEFT JOIN redcap_user_rights rights
-                    ON projects.project_id = rights.project_id
+                    -- All three user lists in one pass over redcap_user_rights, one row per project. A user's
+                    -- role, if any, decides their privileges. GROUP_CONCAT skips NULLs, so a list is NULL when
+                    -- nobody qualifies. (Joining the user rights table once per list multiplied the rows of
+                    -- large projects into millions before grouping.)
+                    SELECT rights.project_id,
+                        GROUP_CONCAT(rights.username ORDER BY rights.username SEPARATOR ';') users,
+                        GROUP_CONCAT(
+                            IF(COALESCE(roles.design, rights.design) = 1, rights.username, NULL)
+                            ORDER BY rights.username SEPARATOR ';'
+                        ) design,
+                        GROUP_CONCAT(
+                            IF(COALESCE(roles.user_rights, rights.user_rights) = 1, rights.username, NULL)
+                            ORDER BY rights.username SEPARATOR ';'
+                        ) userrights
+                    FROM redcap_user_rights rights
                     LEFT JOIN redcap_user_roles roles
                     ON rights.role_id = roles.role_id
-                ) AS r2
-                ON p.project_id = r2.project_id
-                AND r2.user_rights = 1
-                LEFT JOIN (
-                    SELECT projects2.project_id,
-                        rights2.username,
-                        COALESCE(roles2.design, rights2.design) design
-                    FROM redcap_projects projects2
-                    LEFT JOIN redcap_user_rights rights2
-                    ON projects2.project_id = rights2.project_id
-                    LEFT JOIN redcap_user_roles roles2
-                    ON rights2.role_id = roles2.role_id
-                ) AS r3
-                ON p.project_id = r3.project_id
-                AND r3.design = 1
+                    GROUP BY rights.project_id
+                ) AS ur
+                ON p.project_id = ur.project_id
                 LEFT JOIN (
                     SELECT 
                         project_id, 
@@ -400,9 +395,9 @@ namespace YaleREDCap\REDCapReportingAPI;
                     GROUP BY project_id
                 ) em
                 ON p.project_id = em.project_id
+                -- Every join above matches at most one row per project, so the query needs no GROUP BY
                 LEFT JOIN redcap_record_counts rcs
-                ON p.project_id = rcs.project_id
-                GROUP BY p.project_id";
+                ON p.project_id = rcs.project_id";
         $groupConcatMaxLen = null;
         try {
             // GROUP_CONCAT output is cut off at group_concat_max_len (1024 bytes by default), which would
