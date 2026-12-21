@@ -335,6 +335,7 @@ namespace YaleREDCap\REDCapReportingAPI;
                     ON rights.role_id = roles.role_id
                 ) AS r2
                 ON p.project_id = r2.project_id
+                AND r2.user_rights = 1
                 LEFT JOIN (
                     SELECT projects2.project_id,
                         rights2.username,
@@ -346,6 +347,7 @@ namespace YaleREDCap\REDCapReportingAPI;
                     ON rights2.role_id = roles2.role_id
                 ) AS r3
                 ON p.project_id = r3.project_id
+                AND r3.design = 1
                 LEFT JOIN (
                     SELECT 
                         project_id, 
@@ -400,8 +402,6 @@ namespace YaleREDCap\REDCapReportingAPI;
                 ON p.project_id = em.project_id
                 LEFT JOIN redcap_record_counts rcs
                 ON p.project_id = rcs.project_id
-                WHERE r2.user_rights = 1
-                AND r3.design = 1
                 GROUP BY p.project_id";
         try {
             $result = $this->framework->query($sql, []);
