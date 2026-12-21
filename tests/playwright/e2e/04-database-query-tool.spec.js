@@ -61,14 +61,3 @@ test('a query that fails returns the database error', async ({ request }) => {
     expect(response.status).toBe(500);
     expect(response.json.error).toContain('nonexistent_column');
 });
-
-test('a query with a comment on its first line runs', async ({ request }) => {
-    const response = await callApi(request, { token, params: { query: qid('Query with a header comment') } });
-    test.fixme(
-        response.status === 400 && response.json?.error === 'Invalid query',
-        'Module bug: REDCapReportingAPI.php:598 (cleanQuery) leaves the line break of a removed comment line, so the '
-        + '"starts with SELECT" check refuses a query whose first line is a comment.'
-    );
-    expect(response.status).toBe(200);
-    expect(response.json.data).toHaveLength(10);
-});

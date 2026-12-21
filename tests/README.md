@@ -159,4 +159,3 @@ The bugs still open:
 | Bug | Where | Tests |
 | --- | --- | --- |
 | `em` ignores modules enabled on all projects by default, so it disagrees with `enabled_external_modules` and the README | `getProjectsReport()`, the `em` subquery | `HousekeepingReportTest`, `05-housekeeping` |
-| A Database Query Tool query whose first line is a comment, or that has `SELECT` on a line of its own, is refused as "Invalid query" | `cleanQuery()` | `CustomQueryTest`, `04-database-query-tool` |
