@@ -274,6 +274,7 @@ $nextRoleId  = (int) scalar('SELECT COALESCE(MAX(role_id), 0) + 1 FROM redcap_us
 $nextGroupId = (int) scalar('SELECT COALESCE(MAX(group_id), 0) + 1 FROM redcap_data_access_groups');
 $nextArmId   = (int) scalar('SELECT COALESCE(MAX(arm_id), 0) + 1 FROM redcap_events_arms');
 $nextEventId = (int) scalar('SELECT COALESCE(MAX(event_id), 0) + 1 FROM redcap_events_metadata');
+$nextRid     = (int) scalar('SELECT COALESCE(MAX(rid), 0) + 1 FROM redcap_randomization');
 $nextQid     = (int) scalar('SELECT COALESCE(MAX(qid), 0) + 1 FROM redcap_custom_queries');
 $nextFolder  = (int) scalar('SELECT COALESCE(MAX(folder_id), 0) + 1 FROM redcap_custom_queries_folders');
 
@@ -398,7 +399,8 @@ $projectIns = new BulkInserter($mysqli, 'redcap_projects', [ 'project_id', 'proj
     'realtime_webservice_enabled', 'realtime_webservice_type', 'mycap_enabled', 'project_pi_firstname',
     'project_pi_lastname', 'project_pi_email', 'project_note', 'purpose', 'purpose_other', 'repeatforms',
     'last_logged_event', 'last_logged_event_exclude_exports', 'count_project', 'data_table', 'log_event_table',
-    'auto_inc_set', 'project_language', 'data_resolution_enabled', 'double_data_entry', 'randomization' ], 500);
+    'auto_inc_set', 'project_language', 'data_resolution_enabled', 'double_data_entry', 'randomization',
+    'datamart_enabled' ], 500);
 $armIns      = new BulkInserter($mysqli, 'redcap_events_arms', [ 'arm_id', 'project_id', 'arm_num', 'arm_name' ]);
 $eventIns    = new BulkInserter($mysqli, 'redcap_events_metadata', [ 'event_id', 'arm_id', 'day_offset', 'descrip' ]);
 $metadataIns = new BulkInserter($mysqli, 'redcap_metadata', [ 'project_id', 'field_name', 'form_name', 'form_menu_description',
@@ -412,6 +414,13 @@ $econsentIns = new BulkInserter($mysqli, 'redcap_econsent', [ 'project_id', 'sur
 $deviceIns   = new BulkInserter($mysqli, 'redcap_mobile_app_devices', [ 'uuid', 'project_id', 'nickname', 'revoked' ]);
 $mlmIns      = new BulkInserter($mysqli, 'redcap_multilanguage_config', [ 'project_id', 'lang_id', 'name', 'value' ]);
 $countIns    = new BulkInserter($mysqli, 'redcap_record_counts', [ 'project_id', 'record_count', 'time_of_count', 'record_list_status' ]);
+$repeatIns   = new BulkInserter($mysqli, 'redcap_events_repeat', [ 'event_id', 'form_name' ]);
+$alertIns    = new BulkInserter($mysqli, 'redcap_alerts', [ 'project_id', 'alert_title', 'alert_type', 'email_deleted' ]);
+$edocIns     = new BulkInserter($mysqli, 'redcap_edocs_metadata', [ 'stored_name', 'mime_type', 'doc_name', 'doc_size',
+    'file_extension', 'project_id', 'stored_date', 'delete_date', 'date_deleted_server' ]);
+$randIns     = new BulkInserter($mysqli, 'redcap_randomization', [ 'rid', 'project_id', 'target_field' ]);
+$allocIns    = new BulkInserter($mysqli, 'redcap_randomization_allocation', [ 'rid', 'project_status', 'target_field' ]);
+$todoIns     = new BulkInserter($mysqli, 'redcap_todo_list', [ 'request_from', 'todo_type', 'project_id', 'request_time', 'status' ]);
 $dataInserters = [];
 
 $manifestProjects = [];
@@ -431,6 +440,22 @@ $edgeCases = [
     'econsentWithoutSurveys'=> [],
     'mlmDisabled'           => [],
     'twilioCredentialsButDisabled' => [],
+    // Size and complexity
+    'fieldNamedLikeStatusField' => [], // a real field whose name ends in _complete (it counts)
+    'longitudinalOneEvent'  => [], // longitudinal mode on, but a single event: not longitudinal
+    'eventsNotLongitudinal' => [], // several events left over after longitudinal mode was switched off
+    'repeatingEvents'       => [], // events that repeat as a whole
+    'deactivatedAlerts'     => [],
+    'filesAwaitingRemoval'  => [], // deleted by a user, still on the server (they count)
+    'filesRemoved'          => [], // already removed from the server (they don't count)
+    'randomizationInUse'    => [],
+    'randomizationWrongTable' => [], // randomization on, but no allocation table for the current status
+    'randomizationNoModel'  => [], // randomization on without a model
+    'randomizationOff'      => [], // a model and allocation table, but randomization switched off
+    'requestedByDeletedUser'=> [], // the requester's account was deleted since
+    'laterRequests'         => [], // more than one new/copy project request: the first counts
+    'otherTodoRequests'     => [], // To-Do List requests of other types (they don't count)
+    'neverLogged'           => [], // no last activity
 ];
 $apiTokensUsed = [];
 $dataTables = [ 'redcap_data', 'redcap_data2', 'redcap_data3', 'redcap_data4', 'redcap_data5', 'redcap_data6' ];
@@ -675,21 +700,85 @@ for ( $p = 0; $p < $numProjects; $p++ ) {
     }
 
     // ---- Arms and events: every project has at least one of each ----
-    $longitudinal = chance(0.12);
-    $arms = $longitudinal && chance(0.2) ? between(2, 4) : 1;
-    $firstEventId = null;
+    // Longitudinal mode (repeatforms) and having several events usually go together, but not always
+    $eventMode = weighted([ 'classic' => 875, 'longitudinal' => 110, 'longitudinalOneEvent' => 10, 'eventsNotLongitudinal' => 5 ]);
+    $repeatforms = in_array($eventMode, [ 'longitudinal', 'longitudinalOneEvent' ], true) ? 1 : 0;
+    $severalEvents = in_array($eventMode, [ 'longitudinal', 'eventsNotLongitudinal' ], true);
+    if ( $eventMode !== 'classic' && $eventMode !== 'longitudinal' ) {
+        $edgeCases[$eventMode][] = $pid;
+    }
+    $arms = $severalEvents && chance(0.2) ? between(2, 4) : 1;
+    $eventIds = [];
     for ( $a = 1; $a <= $arms; $a++ ) {
         $armId = $nextArmId++;
         $armIns->add([ 'arm_id' => $armId, 'project_id' => $pid, 'arm_num' => $a, 'arm_name' => "Arm {$a}" ]);
-        $events = $longitudinal ? between(2, 12) : 1;
+        $events = $severalEvents ? between(2, 12) : 1;
         for ( $e = 1; $e <= $events; $e++ ) {
-            $firstEventId ??= $nextEventId;
+            $eventIds[] = $nextEventId;
             $eventIns->add([ 'event_id' => $nextEventId++, 'arm_id' => $armId, 'day_offset' => ($e - 1) * 30, 'descrip' => $events === 1 ? 'Event 1' : ($e === 1 ? 'Baseline' : 'Month ' . (($e - 1) * 1)) ]);
         }
     }
-    // ---- A record ID field and the form's status field ----
-    $metadataIns->add([ 'project_id' => $pid, 'field_name' => 'record_id', 'form_name' => 'form_1', 'form_menu_description' => 'Form 1', 'field_order' => 1, 'element_type' => 'text', 'element_label' => 'Record ID' ]);
-    $metadataIns->add([ 'project_id' => $pid, 'field_name' => 'form_1_complete', 'form_name' => 'form_1', 'field_order' => 2, 'element_type' => 'select', 'element_label' => 'Complete?', 'element_enum' => '0, Incomplete \n 1, Unverified \n 2, Complete', 'element_preceding_header' => 'Form Status' ]);
+    $firstEventId = $eventIds[0];
+
+    // ---- Instruments and fields: the record ID comes first; every instrument ends with its status field ----
+    $instrumentCount = (int) ($purpose === 0
+        ? weighted([ 1 => 60, 2 => 25, 3 => 10, 5 => 5 ])
+        : weighted([ 1 => 18, 2 => 17, 3 => 15, 4 => 12, 5 => 10, 6 => 7, 8 => 8, 10 => 6, 14 => 4, 20 => 2, 30 => 1 ]));
+    $forms = [];
+    $fieldCount = 0;
+    $fieldOrder = 1;
+    for ( $i = 1; $i <= $instrumentCount; $i++ ) {
+        $form = "form_{$i}";
+        $forms[] = $form;
+        for ( $f = 1, $n = between(1, $purpose === 0 ? 8 : 25); $f <= $n; $f++ ) {
+            if ( $i === 1 && $f === 1 ) {
+                [ $fieldName, $type ] = [ 'record_id', 'text' ];
+            } else {
+                $type = weighted([ 'text' => 45, 'radio' => 12, 'select' => 10, 'checkbox' => 6, 'yesno' => 5, 'calc' => 4,
+                    'textarea' => 4, 'file' => 2, 'slider' => 1, 'descriptive' => 8 ]);
+                $fieldName = "{$form}_q{$f}";
+                if ( $type !== 'descriptive' && chance(0.0008) ) {
+                    // Only "<instrument>_complete" is the status field; other names ending in _complete are real fields
+                    $fieldName = "{$form}_visit{$f}_complete";
+                    $edgeCases['fieldNamedLikeStatusField'][] = $pid;
+                }
+            }
+            if ( $type !== 'descriptive' ) {
+                $fieldCount++;
+            }
+            $metadataIns->add([ 'project_id' => $pid, 'field_name' => $fieldName, 'form_name' => $form,
+                'form_menu_description' => $f === 1 ? 'Form ' . $i : null, 'field_order' => $fieldOrder++,
+                'element_type' => $type, 'element_label' => $fieldName === 'record_id' ? 'Record ID' : 'Question ' . $f ]);
+        }
+        $metadataIns->add([ 'project_id' => $pid, 'field_name' => "{$form}_complete", 'form_name' => $form, 'field_order' => $fieldOrder++,
+            'element_type' => 'select', 'element_label' => 'Complete?', 'element_enum' => '0, Incomplete \n 1, Unverified \n 2, Complete',
+            'element_preceding_header' => 'Form Status' ]);
+    }
+
+    // ---- Repeating instruments and events ----
+    // A classic project can only repeat instruments (on its one event); a longitudinal one can
+    // also repeat whole events
+    $repeatingInstruments = 0;
+    $repeatingEvents = 0;
+    if ( chance($repeatforms ? 0.25 : 0.12) ) {
+        foreach ( $repeatforms ? $eventIds : [ $firstEventId ] as $index => $eventId ) {
+            if ( $repeatforms && $index > 0 && !chance(0.3) ) {
+                continue;
+            }
+            if ( $repeatforms && chance(0.25) ) {
+                $repeatIns->add([ 'event_id' => $eventId, 'form_name' => null ]);
+                $repeatingEvents++;
+            } else {
+                foreach ( sample($forms, between(1, min(3, count($forms)))) as $form ) {
+                    $repeatIns->add([ 'event_id' => $eventId, 'form_name' => $form ]);
+                    $repeatingInstruments++;
+                }
+            }
+        }
+        if ( $repeatingEvents > 0 ) {
+            $edgeCases['repeatingEvents'][] = $pid;
+        }
+    }
 
     // ---- Records ----
     $records = match (true) {
@@ -796,6 +885,109 @@ for ( $p = 0; $p < $numProjects; $p++ ) {
         $edgeCases['moduleDisabledSystemWide'][] = $pid;
     }
 
+    // ---- Alerts & Notifications ----
+    $activeAlerts = 0;
+    if ( chance($surveys ? 0.18 : 0.08) ) {
+        for ( $a = 0, $n = between(1, 15); $a < $n; $a++ ) {
+            $deactivated = chance(0.2);
+            $activeAlerts += $deactivated ? 0 : 1;
+            $alertIns->add([ 'project_id' => $pid, 'alert_title' => pick([ 'Notify PI', 'Weekly reminder', 'Adverse event', 'Thank you', null ]),
+                'alert_type' => 'EMAIL', 'email_deleted' => $deactivated ? 1 : 0 ]);
+            if ( $deactivated ) {
+                $edgeCases['deactivatedAlerts'][] = $pid;
+            }
+        }
+    }
+
+    // ---- Files: uploads, File Repository, PDF archives ----
+    // A file a user deleted stays on the server until REDCap's cron removes it, normally 30 days later
+    $fileCount = 0;
+    $fileBytes = 0;
+    if ( chance($purpose === 0 ? 0.1 : 0.45) ) {
+        for ( $d = 0, $n = (int) max(1, min(400, exp(log(8) + 1.2 * gaussian()))); $d < $n; $d++ ) {
+            $size = (int) max(200, min(500 * 1048576, exp(log(150000) + 1.8 * gaussian())));
+            $stored = $created + (int) (rnd() * $age);
+            $state = weighted([ 'kept' => 85, 'awaitingRemoval' => 5, 'removed' => 10 ]);
+            $deleteDate = $state === 'kept' ? null : ($state === 'awaitingRemoval' ? $now - between(60, 29 * 86400) : min($now - 31 * 86400, $stored + between(60, 400 * 86400)));
+            if ( $deleteDate !== null && $deleteDate < $stored ) {
+                $stored = $deleteDate - 60;
+            }
+            if ( $state !== 'removed' ) {
+                $fileCount++;
+                $fileBytes += $size;
+            }
+            if ( $state !== 'kept' ) {
+                $edgeCases[$state === 'removed' ? 'filesRemoved' : 'filesAwaitingRemoval'][] = $pid;
+            }
+            $ext = pick([ 'pdf', 'pdf', 'docx', 'xlsx', 'jpg', 'png', 'csv', 'zip' ]);
+            $edocIns->add([ 'stored_name' => date('YmdHis', $stored) . '_pid' . $pid . '_' . strtolower(hex(6)) . '.' . $ext,
+                'mime_type' => 'application/octet-stream', 'doc_name' => 'file_' . $d . '.' . $ext, 'doc_size' => $size,
+                'file_extension' => $ext, 'project_id' => $pid, 'stored_date' => datetime($stored),
+                'delete_date' => $deleteDate === null ? null : datetime($deleteDate),
+                'date_deleted_server' => $state === 'removed' ? datetime($deleteDate + 30 * 86400) : null ]);
+        }
+    }
+
+    // ---- Randomization ----
+    // In use: switched on, and a model has allocation rows for the project's current status
+    // (development table while in development, production table after)
+    $randomizationMode = weighted([ 'none' => 975, 'inUse' => 15, 'wrongTable' => 3, 'noModel' => 3, 'off' => 4 ]);
+    $randomizationFlag = in_array($randomizationMode, [ 'inUse', 'wrongTable', 'noModel' ], true) ? 1 : 0;
+    $randomizationExpected = '0';
+    if ( in_array($randomizationMode, [ 'inUse', 'wrongTable', 'off' ], true) ) {
+        $rid = $nextRid++;
+        $randIns->add([ 'rid' => $rid, 'project_id' => $pid, 'target_field' => 'rand_group' ]);
+        $currentTable = $status > 0 ? 1 : 0;
+        $tables = match ($randomizationMode) {
+            'inUse'      => $currentTable === 1 ? [ 0, 1 ] : [ 0 ],
+            'wrongTable' => [ 1 - $currentTable ],
+            'off'        => [ 0, 1 ],
+        };
+        foreach ( $tables as $table ) {
+            for ( $a = 0, $n = between(4, 60); $a < $n; $a++ ) {
+                $allocIns->add([ 'rid' => $rid, 'project_status' => $table, 'target_field' => (string) between(1, 2) ]);
+            }
+        }
+        $randomizationExpected = $randomizationFlag && in_array($currentTable, $tables, true) ? '1' : '0';
+    }
+    if ( $randomizationMode !== 'none' ) {
+        $edgeCases['randomization' . ucfirst($randomizationMode)][] = $pid;
+    }
+
+    // ---- To-Do List: the request that created the project, and later requests ----
+    $requestedBy = null;
+    if ( chance(0.35) ) {
+        $requester = chance(0.92) ? skewedUser($users) : null; // null: the requester's account was deleted since
+        $todoIns->add([ 'request_from' => $requester['ui_id'] ?? null, 'todo_type' => chance(0.8) ? 'new project' : 'copy project',
+            'project_id' => $pid, 'request_time' => datetime($created - between(3600, 7 * 86400)), 'status' => 'completed' ]);
+        $requestedBy = $requester['username'] ?? null;
+        if ( $requester === null ) {
+            $edgeCases['requestedByDeletedUser'][] = $pid;
+        }
+        if ( chance(0.05) ) {
+            $todoIns->add([ 'request_from' => skewedUser($users)['ui_id'], 'todo_type' => 'copy project', 'project_id' => $pid,
+                'request_time' => datetime($created + (int) (rnd() * $age)), 'status' => 'completed' ]);
+            $edgeCases['laterRequests'][] = $pid;
+        }
+    }
+    if ( chance(0.15) ) {
+        $todoIns->add([ 'request_from' => skewedUser($users)['ui_id'], 'todo_type' => pick([ 'move to prod', 'draft changes', 'delete project', 'token access' ]),
+            'project_id' => $pid, 'request_time' => datetime($created + (int) (rnd() * $age)), 'status' => pick([ 'completed', 'pending' ]) ]);
+        $edgeCases['otherTodoRequests'][] = $pid;
+    }
+
+    // ---- Project settings counted by the report ----
+    $dataResolution = between(0, 2); // 0 = off, 1 = Field Comment Log, 2 = Data Resolution Workflow
+    $doubleDataEntry = chance(0.01) ? 1 : 0;
+    $datamart = chance(0.004) ? 1 : 0;
+    $countProject = chance(0.97) ? 1 : 0;
+    // Exports and downloads don't count as activity, so the last activity is often earlier than the last logged event
+    $lastActivity = chance(0.2) ? max($created, $lastEvent - between(60, 90 * 86400)) : $lastEvent;
+    if ( chance(0.01) ) {
+        $lastActivity = null;
+        $edgeCases['neverLogged'][] = $pid;
+    }
+
     // ---- The project row ----
     $projectIns->add([
         'project_id' => $pid, 'project_name' => 'seed_' . $pid . '_' . strtolower(hex(3)), 'app_title' => $title,
@@ -810,12 +1002,13 @@ for ( $p = 0; $p < $numProjects; $p++ ) {
         'twilio_account_sid' => $twilioSid, 'realtime_webservice_enabled' => $rtwsEnabled,
         'realtime_webservice_type' => $rtwsType, 'mycap_enabled' => $mycap, 'project_pi_firstname' => $piFirst,
         'project_pi_lastname' => $piLast, 'project_pi_email' => $piEmail, 'project_note' => $note,
-        'purpose' => $purpose, 'purpose_other' => $purposeOtherValue, 'repeatforms' => $longitudinal ? 1 : 0,
-        'last_logged_event' => datetime($lastEvent), 'last_logged_event_exclude_exports' => datetime($lastEvent),
-        'count_project' => chance(0.97) ? 1 : 0, 'data_table' => $dataTable,
+        'purpose' => $purpose, 'purpose_other' => $purposeOtherValue, 'repeatforms' => $repeatforms,
+        'last_logged_event' => datetime($lastEvent),
+        'last_logged_event_exclude_exports' => $lastActivity === null ? null : datetime($lastActivity),
+        'count_project' => $countProject, 'data_table' => $dataTable,
         'log_event_table' => 'redcap_log_event' . pick([ '', '2', '3', '4', '5', '6', '7', '8', '9' ]),
-        'auto_inc_set' => 1, 'project_language' => 'English', 'data_resolution_enabled' => between(0, 2),
-        'double_data_entry' => chance(0.01) ? 1 : 0, 'randomization' => 0,
+        'auto_inc_set' => 1, 'project_language' => 'English', 'data_resolution_enabled' => $dataResolution,
+        'double_data_entry' => $doubleDataEntry, 'randomization' => $randomizationFlag, 'datamart_enabled' => $datamart,
     ]);
 
     // ---- The report row this project should get, worked out from what was generated ----
@@ -856,6 +1049,28 @@ for ( $p = 0; $p < $numProjects; $p++ ) {
         'purpose'             => $purpose === null ? null : (string) $purpose,
         'purpose_oth'         => $purpose === 1 ? $purposeOtherValue : null,
         'enabled_external_modules' => $enabledModules,
+        'field_count'         => (string) $fieldCount,
+        'instrument_count'    => (string) $instrumentCount,
+        'arm_count'           => (string) $arms,
+        'event_count'         => (string) count($eventIds),
+        'longitudinal'        => $repeatforms && count($eventIds) > 1 ? '1' : '0',
+        'repeating_instruments' => (string) $repeatingInstruments,
+        'repeating_events'    => (string) $repeatingEvents,
+        'dags'                => (string) count($dags),
+        'alerts'              => (string) $activeAlerts,
+        'file_count'          => (string) $fileCount,
+        'file_bytes'          => (string) $fileBytes,
+        'last_activity'       => $lastActivity === null ? null : datetime($lastActivity),
+        'randomization'       => $randomizationExpected,
+        'data_resolution_workflow' => $dataResolution === 2 ? '1' : '0',
+        'double_data_entry'   => (string) $doubleDataEntry,
+        'datamart'            => (string) $datamart,
+        'external_module_count' => (string) count($projectLevelEnabled),
+        'project_requested_by' => $requestedBy,
+        'production_time'     => $productionTime === null ? null : datetime($productionTime),
+        'completed_time'      => $completedTime === null ? null : datetime($completedTime),
+        'date_deleted'        => $dateDeleted === null ? null : datetime($dateDeleted),
+        'count_project'       => (string) $countProject,
     ];
     for ( $t = 0; $t <= 7; $t++ ) {
         $manifestProjects[$pid]['researchtype___' . $t] = $purpose === 2 && in_array($t, $researchTypes, true) ? '1' : null;
@@ -863,7 +1078,8 @@ for ( $p = 0; $p < $numProjects; $p++ ) {
 
     // Parent rows must reach the database before the rows that refer to them
     if ( $p % 500 === 499 || $p === $numProjects - 1 ) {
-        foreach ( [ $projectIns, $armIns, $eventIns, $metadataIns, $roleIns, $dagIns, $rightsIns, $econsentIns, $deviceIns, $mlmIns, $countIns, $emSettingsIns ] as $inserter ) {
+        foreach ( [ $projectIns, $armIns, $eventIns, $metadataIns, $repeatIns, $roleIns, $dagIns, $rightsIns, $econsentIns, $deviceIns,
+                    $mlmIns, $countIns, $emSettingsIns, $alertIns, $edocIns, $randIns, $allocIns, $todoIns ] as $inserter ) {
             $inserter->flush();
         }
         foreach ( $dataInserters as $inserter ) {
@@ -872,6 +1088,17 @@ for ( $p = 0; $p < $numProjects; $p++ ) {
         progress(sprintf('  %d / %d projects, %d user rights rows', $p + 1, $numProjects, $totalRightsRows));
     }
 }
+
+// Files and requests that belong to no project (logos, pending requests for new projects): the
+// report must not count them anywhere
+for ( $i = 0; $i < 40; $i++ ) {
+    $edocIns->add([ 'stored_name' => 'system_' . strtolower(hex(8)) . '.png', 'mime_type' => 'image/png', 'doc_name' => "logo_{$i}.png",
+        'doc_size' => between(5000, 900000), 'file_extension' => 'png', 'project_id' => null, 'stored_date' => datetime($now - between(1, 3000) * 86400) ]);
+    $todoIns->add([ 'request_from' => skewedUser($users)['ui_id'], 'todo_type' => 'new project', 'project_id' => null,
+        'request_time' => datetime($now - between(60, 30 * 86400)), 'status' => 'pending' ]);
+}
+$edocIns->flush();
+$todoIns->flush();
 
 /** Standard normal random number (Box-Muller) */
 function gaussian() : float
@@ -932,10 +1159,15 @@ foreach ( [ 'Scratch query' => 'SELECT 1 AS one', 'Copy of Projects by status' =
 // Done: record that the database was seeded and write the manifest
 // ---------------------------------------------------------------------------------------------
 
+// Some lists get a project once per alert or file
+$edgeCases = array_map(fn ($pids) => array_values(array_unique($pids)), $edgeCases);
+
 $tableCounts = [];
 foreach ( [ 'redcap_projects', 'redcap_user_information', 'redcap_user_rights', 'redcap_user_roles', 'redcap_data_access_groups',
     'redcap_external_module_settings', 'redcap_multilanguage_config', 'redcap_econsent', 'redcap_mobile_app_devices',
-    'redcap_record_counts', 'redcap_events_arms', 'redcap_events_metadata', 'redcap_metadata', 'redcap_custom_queries' ] as $table ) {
+    'redcap_record_counts', 'redcap_events_arms', 'redcap_events_metadata', 'redcap_metadata', 'redcap_custom_queries',
+    'redcap_events_repeat', 'redcap_alerts', 'redcap_edocs_metadata', 'redcap_randomization', 'redcap_randomization_allocation',
+    'redcap_todo_list' ] as $table ) {
     $tableCounts[$table] = (int) scalar("SELECT COUNT(*) FROM `{$table}`");
 }
 

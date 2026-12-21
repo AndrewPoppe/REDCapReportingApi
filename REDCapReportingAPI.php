@@ -317,7 +317,29 @@ namespace YaleREDCap\REDCapReportingAPI;
                     IF(purpose = 2 AND purpose_other LIKE '%4%', 1, NULL) researchtype___4,
                     IF(purpose = 2 AND purpose_other LIKE '%5%', 1, NULL) researchtype___5,
                     IF(purpose = 2 AND purpose_other LIKE '%6%', 1, NULL) researchtype___6,
-                    IF(purpose = 2 AND purpose_other LIKE '%7%', 1, NULL) researchtype___7
+                    IF(purpose = 2 AND purpose_other LIKE '%7%', 1, NULL) researchtype___7,
+                    COALESCE(md.field_count, 0) field_count,
+                    COALESCE(md.instrument_count, 0) instrument_count,
+                    COALESCE(ev.arm_count, 0) arm_count,
+                    COALESCE(ev.event_count, 0) event_count,
+                    IF(p.repeatforms = 1 AND ev.event_count > 1, 1, 0) longitudinal,
+                    COALESCE(rpt.repeating_instrument_count, 0) repeating_instruments,
+                    COALESCE(rpt.repeating_event_count, 0) repeating_events,
+                    COALESCE(dag.dag_count, 0) dags,
+                    COALESCE(alerts.alert_count, 0) alerts,
+                    COALESCE(edocs.file_count, 0) file_count,
+                    COALESCE(edocs.file_bytes, 0) file_bytes,
+                    p.last_logged_event_exclude_exports last_activity,
+                    IF(p.randomization = 1 AND rnd.alloc_rows > 0, 1, 0) randomization,
+                    IF(p.data_resolution_enabled = 2, 1, 0) data_resolution_workflow,
+                    IF(p.double_data_entry = 1, 1, 0) double_data_entry,
+                    IF(p.datamart_enabled = 1, 1, 0) datamart,
+                    COALESCE(emc.em_count, 0) external_module_count,
+                    req.username project_requested_by,
+                    p.production_time,
+                    p.completed_time,
+                    p.date_deleted,
+                    p.count_project
 
                 FROM redcap_projects p
                 LEFT JOIN redcap_user_information u
@@ -395,9 +417,108 @@ namespace YaleREDCap\REDCapReportingAPI;
                     GROUP BY project_id
                 ) em
                 ON p.project_id = em.project_id
-                -- Every join above matches at most one row per project, so the query needs no GROUP BY
+                -- Every join matches at most one row per project, so the query needs no GROUP BY
                 LEFT JOIN redcap_record_counts rcs
-                ON p.project_id = rcs.project_id";
+                ON p.project_id = rcs.project_id
+                LEFT JOIN (
+                    -- Excludes descriptive fields and the auto-generated <form>_complete status fields
+                    SELECT project_id,
+                        SUM(element_type <> 'descriptive' AND field_name <> CONCAT(form_name, '_complete')) field_count,
+                        COUNT(DISTINCT form_name) instrument_count
+                    FROM redcap_metadata
+                    GROUP BY project_id
+                ) md
+                ON p.project_id = md.project_id
+                LEFT JOIN (
+                    SELECT arms.project_id,
+                        COUNT(DISTINCT arms.arm_id) arm_count,
+                        COUNT(events.event_id) event_count
+                    FROM redcap_events_arms arms
+                    LEFT JOIN redcap_events_metadata events
+                    ON arms.arm_id = events.arm_id
+                    GROUP BY arms.project_id
+                ) ev
+                ON p.project_id = ev.project_id
+                LEFT JOIN (
+                    -- A row with a form_name is a repeating instrument; a row without one is a repeating event
+                    SELECT arms.project_id,
+                        SUM(er.form_name IS NOT NULL) repeating_instrument_count,
+                        SUM(er.form_name IS NULL) repeating_event_count
+                    FROM redcap_events_repeat er
+                    JOIN redcap_events_metadata events
+                    ON er.event_id = events.event_id
+                    JOIN redcap_events_arms arms
+                    ON events.arm_id = arms.arm_id
+                    GROUP BY arms.project_id
+                ) rpt
+                ON p.project_id = rpt.project_id
+                LEFT JOIN (
+                    SELECT project_id, COUNT(*) dag_count
+                    FROM redcap_data_access_groups
+                    GROUP BY project_id
+                ) dag
+                ON p.project_id = dag.project_id
+                LEFT JOIN (
+                    -- email_deleted = 1 means the alert has been deactivated
+                    SELECT project_id, COUNT(*) alert_count
+                    FROM redcap_alerts
+                    WHERE email_deleted = 0
+                    GROUP BY project_id
+                ) alerts
+                ON p.project_id = alerts.project_id
+                LEFT JOIN (
+                    -- Files still on the server: not yet permanently removed by the REDCap cron
+                    SELECT project_id, COUNT(*) file_count, SUM(doc_size) file_bytes
+                    FROM redcap_edocs_metadata
+                    WHERE project_id IS NOT NULL
+                    AND date_deleted_server IS NULL
+                    GROUP BY project_id
+                ) edocs
+                ON p.project_id = edocs.project_id
+                LEFT JOIN (
+                    -- Allocation rows for the table matching the project's current status (dev while in development, prod after)
+                    SELECT rz.project_id,
+                        SUM(a.project_status = IF(pp.status > 0, 1, 0)) alloc_rows
+                    FROM redcap_randomization rz
+                    JOIN redcap_projects pp
+                    ON rz.project_id = pp.project_id
+                    LEFT JOIN redcap_randomization_allocation a
+                    ON rz.rid = a.rid
+                    GROUP BY rz.project_id
+                ) rnd
+                ON p.project_id = rnd.project_id
+                LEFT JOIN (
+                    -- Modules enabled on the project itself (not 'enabled for all projects' defaults), same rule as the em column
+                    SELECT ems.project_id, COUNT(DISTINCT ems.external_module_id) em_count
+                    FROM redcap_external_module_settings ems
+                    WHERE ems.`key` = 'enabled'
+                    AND ems.`value` = 'true'
+                    AND ems.project_id IS NOT NULL
+                    AND ems.external_module_id IN (
+                        SELECT external_module_id
+                        FROM redcap_external_module_settings
+                        WHERE `key` = 'version'
+                        AND project_id IS NULL
+                    )
+                    GROUP BY ems.project_id
+                ) emc
+                ON p.project_id = emc.project_id
+                LEFT JOIN (
+                    -- Requester of the first 'new project' or 'copy project' To-Do List request for the project
+                    SELECT t.project_id, ui.username
+                    FROM redcap_todo_list t
+                    JOIN (
+                        SELECT project_id, MIN(request_id) request_id
+                        FROM redcap_todo_list
+                        WHERE todo_type IN ('new project', 'copy project')
+                        AND project_id IS NOT NULL
+                        GROUP BY project_id
+                    ) first_request
+                    ON t.request_id = first_request.request_id
+                    JOIN redcap_user_information ui
+                    ON t.request_from = ui.ui_id
+                ) req
+                ON p.project_id = req.project_id";
         $groupConcatMaxLen = null;
         try {
             // GROUP_CONCAT output is cut off at group_concat_max_len (1024 bytes by default), which would

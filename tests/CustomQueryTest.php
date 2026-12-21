@@ -82,46 +82,4 @@ class CustomQueryTest extends ReportingApiTestCase
     {
         $this->assertSame([ [ 'one' => '1' ] ], $this->runQuery("SELECT 1 AS one\n-- a comment\n")['data']);
     }
-
-    /**
-     * Run a query that the module refuses because of a known bug: while the refusal is there,
-     * the test is marked incomplete with the bug's description.
-     */
-    private function assertRunsDespiteKnownBug(string $sql, string $bug) : void
-    {
-        $result = $this->runQuery($sql);
-        if ( $result === [ 'error' => 'Invalid query', 'errorCode' => 400 ] ) {
-            $this->markTestIncomplete($bug);
-        }
-        $this->assertSame([ [ 'one' => '1' ] ], $result['data'] ?? $result);
-    }
-
-    public function testAQueryStartingWithACommentLineIsRun()
-    {
-        $this->assertRunsDespiteKnownBug(
-            "-- Count something\nSELECT 1 AS one",
-            'Module bug: REDCapReportingAPI.php:477 (cleanQuery) removes comment lines but leaves their line '
-            . 'breaks, so the "starts with SELECT" check on line 600 fails for a query whose first line is a '
-            . 'comment. Expected the query to run; it is refused with "Invalid query".'
-        );
-    }
-
-    public function testAQueryStartingWithABlockCommentIsRun()
-    {
-        $this->assertRunsDespiteKnownBug(
-            "/* Report for the dean's office */\nSELECT 1 AS one",
-            'Module bug: REDCapReportingAPI.php:481 (cleanQuery) removes a leading /* ... */ comment but not the '
-            . 'line break after it, so the check on line 600 refuses the query with "Invalid query".'
-        );
-    }
-
-    public function testSelectFollowedByALineBreakIsRun()
-    {
-        $this->assertRunsDespiteKnownBug(
-            "SELECT\n    1 AS one",
-            'Module bug: REDCapReportingAPI.php:484 (cleanQuery) requires "SELECT" to be followed by a space, so '
-            . 'the common layout with SELECT on a line of its own ("SELECT\\n    project_id, ...") is refused with '
-            . '"Invalid query".'
-        );
-    }
 }

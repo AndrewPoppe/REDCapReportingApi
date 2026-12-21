@@ -41,6 +41,20 @@ test.beforeAll(async ({ browser, playwright }) => {
 /** The seeded projects' expected rows */
 const expected = () => manifest().projects;
 
+/**
+ * Compare columns for the projects of one of the seed's edge cases, which must be represented
+ * well enough to mean something
+ * @param {string} edgeCase name in the manifest's edgeCases
+ * @param {string[]} columns
+ * @param {number} [min] fewest projects to compare
+ */
+function expectEdgeCase(edgeCase, columns, min = 10) {
+    const pids = new Set(manifest().edgeCases[edgeCase].map(String));
+    const { compared, mismatches } = compareColumns(rows, expected(), columns, (pid) => pids.has(pid));
+    expect(compared, `seeded projects of the edge case "${edgeCase}"`).toBeGreaterThanOrEqual(min);
+    expect(mismatches, `${edgeCase}: ${describeMismatches(mismatches)}`).toEqual([]);
+}
+
 /** Joined length of a list in the manifest */
 const joinedLength = (/** @type {string[]} */ list) => list.join(';').length;
 
@@ -137,7 +151,7 @@ test('em agrees with enabled_external_modules', async () => {
     const defaultsOnly = new Set(manifest().edgeCases.defaultModulesOnly.map(String));
     test.fixme(
         mismatches.length > 0 && mismatches.every((m) => defaultsOnly.has(m.pid)),
-        'Module bug: REDCapReportingAPI.php:384-397 (getProjectsReport) sets em only for modules switched on in the project itself, while '
+        'Module bug: REDCapReportingAPI.php:406-419 (getProjectsReport) sets em only for modules switched on in the project itself, while '
         + 'enabled_external_modules (and the README: "Whether the project has any External Modules enabled") also counts '
         + `modules enabled on all projects by default. ${mismatches.length} projects have em = 0 and modules in enabled_external_modules.`
     );
@@ -154,6 +168,116 @@ test('record counts of projects whose cached count was purged', async () => {
     const { compared, mismatches } = compareColumns(rows, expected(), ['records'], (_pid, row) => !row.records_cached);
     expect(compared).toBeGreaterThan(100);
     expect(mismatches, describeMismatches(mismatches)).toEqual([]);
+});
+
+test('the seed knows the expected value of every column the report returns', async () => {
+    // So that a new column cannot go untested on the seeded server
+    const known = Object.keys(Object.values(expected())[0]);
+    const unknown = Object.keys(response.json[0]).filter((column) => !known.includes(column));
+    expect(unknown, 'report columns without an expected value in the seed manifest').toEqual([]);
+});
+
+test('instruments and fields', async () => {
+    const { compared, mismatches } = compareColumns(rows, expected(), ['field_count', 'instrument_count']);
+    expect(compared).toBeGreaterThan(1000);
+    expect(mismatches, describeMismatches(mismatches)).toEqual([]);
+    // Only "<instrument>_complete" is a status field; another field whose name ends in _complete counts
+    expectEdgeCase('fieldNamedLikeStatusField', ['field_count']);
+});
+
+test('arms, events and longitudinal mode', async () => {
+    const { compared, mismatches } = compareColumns(rows, expected(), ['arm_count', 'event_count', 'longitudinal']);
+    expect(compared).toBeGreaterThan(1000);
+    expect(mismatches, describeMismatches(mismatches)).toEqual([]);
+    expect(Object.values(expected()).filter((row) => row.longitudinal === '1').length, 'longitudinal projects').toBeGreaterThan(100);
+    // Longitudinal mode with a single event, and events left over after longitudinal mode was switched off
+    expectEdgeCase('longitudinalOneEvent', ['event_count', 'longitudinal']);
+    expectEdgeCase('eventsNotLongitudinal', ['event_count', 'longitudinal']);
+});
+
+test('repeating instruments and events', async () => {
+    const { compared, mismatches } = compareColumns(rows, expected(), ['repeating_instruments', 'repeating_events']);
+    expect(compared).toBeGreaterThan(1000);
+    expect(mismatches, describeMismatches(mismatches)).toEqual([]);
+    expect(Object.values(expected()).filter((row) => row.repeating_instruments !== '0').length, 'projects with repeating instruments').toBeGreaterThan(100);
+    expectEdgeCase('repeatingEvents', ['repeating_instruments', 'repeating_events']);
+});
+
+test('data access groups', async () => {
+    const { compared, mismatches } = compareColumns(rows, expected(), ['dags']);
+    expect(compared).toBeGreaterThan(1000);
+    expect(mismatches, describeMismatches(mismatches)).toEqual([]);
+    expect(Object.values(expected()).filter((row) => row.dags !== '0').length, 'projects with DAGs').toBeGreaterThan(100);
+});
+
+test('only active alerts count', async () => {
+    const { compared, mismatches } = compareColumns(rows, expected(), ['alerts']);
+    expect(compared).toBeGreaterThan(1000);
+    expect(mismatches, describeMismatches(mismatches)).toEqual([]);
+    expectEdgeCase('deactivatedAlerts', ['alerts']);
+});
+
+test('files count until REDCap removes them from the server', async () => {
+    const { compared, mismatches } = compareColumns(rows, expected(), ['file_count', 'file_bytes']);
+    expect(compared).toBeGreaterThan(1000);
+    expect(mismatches, describeMismatches(mismatches)).toEqual([]);
+    // Deleted by a user but still on the server (they count), and already removed (they don't)
+    expectEdgeCase('filesAwaitingRemoval', ['file_count', 'file_bytes']);
+    expectEdgeCase('filesRemoved', ['file_count', 'file_bytes']);
+});
+
+test('randomization counts only with an allocation table for the project\'s current status', async () => {
+    const { compared, mismatches } = compareColumns(rows, expected(), ['randomization']);
+    expect(compared).toBeGreaterThan(1000);
+    expect(mismatches, describeMismatches(mismatches)).toEqual([]);
+    expectEdgeCase('randomizationInUse', ['randomization']);
+    // Switched on without an allocation table for the current status, switched on without a
+    // model, and a model with randomization switched off
+    expectEdgeCase('randomizationWrongTable', ['randomization'], 5);
+    expectEdgeCase('randomizationNoModel', ['randomization'], 5);
+    expectEdgeCase('randomizationOff', ['randomization'], 5);
+});
+
+test('data quality, double data entry, Data Mart and statistics settings', async () => {
+    const columns = ['data_resolution_workflow', 'double_data_entry', 'datamart', 'count_project'];
+    const { compared, mismatches } = compareColumns(rows, expected(), columns);
+    expect(compared).toBeGreaterThan(1000);
+    expect(mismatches, describeMismatches(mismatches)).toEqual([]);
+    for (const column of columns) {
+        expect(Object.values(expected()).filter((row) => row[column] === '1').length, `projects with ${column} = 1`).toBeGreaterThan(5);
+        expect(Object.values(expected()).filter((row) => row[column] === '0').length, `projects with ${column} = 0`).toBeGreaterThan(5);
+    }
+});
+
+test('external modules enabled on the project itself', async () => {
+    const { compared, mismatches } = compareColumns(rows, expected(), ['external_module_count']);
+    expect(compared).toBeGreaterThan(1000);
+    expect(mismatches, describeMismatches(mismatches)).toEqual([]);
+    // Neither modules enabled on all projects by default, nor modules disabled system-wide, count
+    expectEdgeCase('defaultModulesOnly', ['external_module_count']);
+    expectEdgeCase('moduleDisabledSystemWide', ['external_module_count']);
+    expectEdgeCase('moduleOverriddenOff', ['external_module_count']);
+});
+
+test('who requested the project', async () => {
+    const { compared, mismatches } = compareColumns(rows, expected(), ['project_requested_by']);
+    expect(compared).toBeGreaterThan(1000);
+    expect(mismatches, describeMismatches(mismatches)).toEqual([]);
+    expect(Object.values(expected()).filter((row) => row.project_requested_by !== null).length, 'projects created by request').toBeGreaterThan(1000);
+    // The requester's account was deleted since; the first of several requests counts;
+    // other kinds of To-Do List requests don't count
+    expectEdgeCase('requestedByDeletedUser', ['project_requested_by']);
+    expectEdgeCase('laterRequests', ['project_requested_by']);
+    expectEdgeCase('otherTodoRequests', ['project_requested_by']);
+});
+
+test('last activity and lifecycle dates', async () => {
+    const { compared, mismatches } = compareColumns(rows, expected(), ['last_activity', 'production_time', 'completed_time', 'date_deleted']);
+    expect(compared).toBeGreaterThan(1000);
+    expect(mismatches, describeMismatches(mismatches)).toEqual([]);
+    expectEdgeCase('neverLogged', ['last_activity']);
+    expectEdgeCase('completed', ['completed_time', 'project_status']);
+    expectEdgeCase('deleted', ['date_deleted', 'project_status']);
 });
 
 test('the report is fast enough for a server this size', async () => {
