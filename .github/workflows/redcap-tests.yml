@@ -225,6 +225,26 @@ jobs:
           path: module_src/tests/playwright/playwright-report/
           retention-days: 30
 
+      # The README screenshots (tests/playwright/screenshots), from one lane only. To update the
+      # ones in docs/screenshots, download this artifact or run `npm run screenshots` locally
+      - name: Take README screenshots
+        id: screenshots
+        if: ${{ !cancelled() && steps.seed.outcome == 'success' && inputs.lane == 'standard' }}
+        timeout-minutes: 10
+        working-directory: ./module_src/tests/playwright
+        env:
+          REDCAP_URL: http://localhost
+          REDCAP_VERSION: ${{ steps.rc.outputs.version }}
+          SCREENSHOT_DIR: ${{ github.workspace }}/readme-screenshots
+        run: npm run screenshots
+
+      - uses: actions/upload-artifact@v4
+        if: ${{ !cancelled() && steps.screenshots.outcome == 'success' }}
+        with:
+          name: readme-screenshots
+          path: readme-screenshots/
+          retention-days: 30
+
       - name: Show container logs
         if: ${{ failure() }}
         working-directory: ./redcap-docker/testing_container

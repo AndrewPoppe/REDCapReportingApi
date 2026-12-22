@@ -138,12 +138,39 @@ first test when the database has not been seeded.
 | `fixtures/redcap.js` | REDCap helpers: logging in, URLs, enabling the module, saving its settings |
 | `fixtures/reportingApi.js` | Module helpers: `configureModule()`, `generateToken()`, `callApi()`, `manifest()` |
 | `fixtures/housekeeping.js` | Comparing report rows with the manifest |
+| `screenshots/readme.screenshots.js` | Not a test: takes the README screenshots (see [README screenshots](#readme-screenshots)) |
 
 Conventions:
 
 - Each spec sets all of the module's settings it depends on (`configureModule()`), so files do not depend on each other and can be run alone. A test that changes a setting puts it back when it is done.
 - API calls use Playwright's `request` context, which has no REDCap login, as an API client would.
 - `snap(page, 'label')` stores a screenshot in the report. Every test also gets a screenshot of its final state.
+
+## README screenshots
+
+The screenshots in the main README (`docs/screenshots`) are taken by Playwright from the seeded
+server, with a configuration of their own, so they are not part of the test run:
+
+```bash
+cd tests/playwright
+npm run screenshots    # playwright.screenshots.config.js, screenshots/readme.screenshots.js
+```
+
+It takes about 20 seconds and needs the same setup as the end-to-end tests (seeded server and
+manifest). It sets the module's settings it needs, and afterwards deletes the administrator's
+token and switches the API off again. Set `SCREENSHOT_DIR` to write the images somewhere other
+than `docs/screenshots`.
+
+The images only change when the pages do: the viewport and scale are fixed, the page shows a
+made-up API token and `https://redcap.example.edu` instead of the real token and the test
+server's address, and the same five seeded queries are always offered. Fonts differ between
+machines, so images taken on another machine differ slightly even when the pages have not changed.
+
+The standard lane in GitHub Actions also takes them and uploads them as the `readme-screenshots`
+artifact, so they can be updated from a CI run instead. A changed page that the script can no
+longer find its way around fails that step.
+
+When a screenshot is added, removed or renamed, update the README too.
 
 ## Known module bugs
 
