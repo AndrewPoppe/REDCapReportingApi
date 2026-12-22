@@ -4,7 +4,8 @@
   "description": "Playwright end-to-end tests for the REDCap Reporting API external module",
   "scripts": {
     "test": "playwright test",
-    "report": "playwright show-report"
+    "report": "playwright show-report",
+    "screenshots": "playwright test -c playwright.screenshots.config.js"
   },
   "devDependencies": {
     "@playwright/test": "~1.58.1"

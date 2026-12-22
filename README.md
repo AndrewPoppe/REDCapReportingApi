@@ -4,12 +4,36 @@ The REDCap Reporting API provides a simple and secure way to access data in your
 
 ---
 
+## Setup
+
+An administrator enables the module in **Control Center > External Modules > Manage** and opens its **Configure** dialog to:
+
+- check **Enable REDCap Reporting API**,
+- select the users who may use the API (only REDCap administrators are offered),
+- optionally check **Enable fetching Database Query Tool queries** and select the queries that may be fetched.
+
+<img src="docs/screenshots/configure-dialog.png" alt="The module's Configure dialog, with the API enabled, one user given access, and five Database Query Tool queries selected" width="600">
+
+---
+
 ## API Token
 
 To access the API, you must use an **API Token**, which acts as your authorization credential.
 
 - Keep your token secure and do not share it.
 - You can regenerate or delete your API token via the interface.
+
+A user who has been given access gets a token on the **REDCap Reporting API** page, linked from the Control Center menu:
+
+![The REDCap Reporting API page before a token has been generated](docs/screenshots/no-token.png)
+
+The whole token is shown only once, right after it is generated. The page also documents the API, with the base URL of your server:
+
+![The page right after generating a token, showing the token and the API documentation](docs/screenshots/token-generated.png)
+
+Afterwards the page shows the start of the token, and buttons to regenerate or delete it:
+
+![The API Token card with Regenerate API Token and Delete API Token buttons](docs/screenshots/token-active.png)
 
 ---
 
@@ -51,6 +75,10 @@ https://YOUR-REDCAP-URL.org/api/?type=module&prefix=redcap_reporting_api&page=ap
 ### Return Type
 
 Returns a JSON object containing the requested report data.
+
+The REDCap Reporting API page documents the report too:
+
+![The built-in report documentation on the REDCap Reporting API page](docs/screenshots/housekeeping-report-documentation.png)
 
 ### Report Fields
 
@@ -135,7 +163,9 @@ Returns a JSON object with the following structure:
 
 ### Available Queries
 
-The available queries can be configured on the module configuration page.
+The available queries can be configured on the module configuration page. The REDCap Reporting API page lists them with their IDs:
+
+![The list of available custom queries, with folder, name and query ID](docs/screenshots/custom-query-documentation.png)
 
 Use the `query` parameter in the URL to access a query by its ID:
 
